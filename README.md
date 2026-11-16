@@ -4,6 +4,8 @@
 
 [Emporiqa](https://emporiqa.com) is an AI shop assistant for sales and support, in the chat on your shop and in your shop's customer emails, working with your team: a person can take over any chat, and your team answers chats and customer emails from your Emporiqa dashboard, where the team inbox and every team member are included. Before the purchase, shoppers describe what they need or upload a photo, and it finds matching products from your catalog, compares them and adds them to the cart. After it, it answers questions from your CMS pages and tells customers where their order is. A signed-in customer sees their own prices, as your shop calculates them, and is greeted by name. It answers in 65 languages. It also drafts replies to your shop's customer emails (see below). This plugin syncs your product catalog and CMS pages to Emporiqa, embeds the chat widget on your storefront, and exposes endpoints for in-chat cart operations and order tracking.
 
+**Does it work with Shopware AI (AI Copilot)?** Yes, alongside it. Shopware AI mostly helps you in the Administration, writing and translating texts; Emporiqa is the AI chatbot your shoppers talk to, before and after they buy. Emporiqa hosts the AI, so there is no OpenAI or other AI provider key to set up, and the AI costs are included.
+
 [![Emporiqa chat on the demo store, answering which headphones are better for long flights, the Sony WH-1000XM5 or the Sennheiser Momentum 4: it picks the Sennheiser for its 60-hour ANC battery, offers to add it to the cart, and shows a comparison table of both with photo, price, brand and battery, above a message box with a photo button and a voice button](docs/images/lead-answer.webp)](https://demo.emporiqa.com)
 
 - **Integration overview**: [emporiqa.com/integrations/shopware/](https://emporiqa.com/integrations/shopware/)
@@ -11,7 +13,7 @@
 - **Features**: [emporiqa.com/features/](https://emporiqa.com/features/) · **FAQ**: [emporiqa.com/faq/](https://emporiqa.com/faq/) · **Pricing**: [emporiqa.com/pricing/](https://emporiqa.com/pricing/?utm_source=shopware&utm_medium=readme)
 - **Live demo**: [demo.emporiqa.com](https://demo.emporiqa.com) and the [product tour, with chapters](https://emporiqa.com/tour/?utm_source=shopware&utm_medium=readme). That demo sells electronics; on your shop it answers from your own catalog, so on a cosmetics shop a shopper can ask for "a fragrance-free moisturiser for sensitive skin under $30".
 - **Put the chat on your pages**: copy a question link, a chat link or a chat page from the Settings tab into your Shopping Experiences (see [Configuration](#configuration)).
-- **Set it up from Claude or ChatGPT**: connect your assistant and it creates your store, sets up the chat and walks you through the install ([emporiqa.com/docs/ai-assistants/](https://emporiqa.com/docs/ai-assistants/)). You install the plugin and press Go live yourself.
+- **Set it up and check it from Claude or ChatGPT**: connect your assistant and it creates your store, sets up the chat, walks you through the install and tells you how each store is doing ([emporiqa.com/docs/ai-assistants/](https://emporiqa.com/docs/ai-assistants/)). You install the plugin and press Go live yourself.
 
 ## Requirements
 
