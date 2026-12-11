@@ -77,20 +77,7 @@ class CustomerInfoService
         }
 
         $orders = $this->loadOrders($customerId, $salesChannelIds, $context);
-        $statuses = [];
-        foreach ($orders as $order) {
-            $statuses[$order->getId()] = OrderStatusService::statusCode(
-                $order->getStateMachineState(),
-                OrderStatusService::latestTransaction($order)?->getStateMachineState(),
-                $order->getDeliveries()?->first()?->getStateMachineState(),
-            );
-        }
-        $labels = $this->stateNames(array_filter(array_map(static fn (array $status): ?string => $status[1]?->getId(), $statuses)));
-
-        $data = ['customer' => $this->customerData($customer), 'orders' => []];
-        foreach ($orders as $order) {
-            $data['orders'][] = $this->orderData($order, $statuses[$order->getId()], $labels);
-        }
+        $data = ['customer' => $this->customerData($customer), 'orders' => $this->orderSummaries($orders)];
 
         $event = new CustomerInfoResponseEvent($customer, $orders, $data);
         $this->eventDispatcher->dispatch($event);
@@ -155,12 +142,49 @@ class CustomerInfoService
         $criteria->addSorting(new FieldSorting('orderDateTime', FieldSorting::DESCENDING));
         $criteria->addSorting(new FieldSorting('createdAt', FieldSorting::DESCENDING));
         $criteria->setLimit(self::MAX_ORDERS);
+        self::addSummaryAssociations($criteria);
+
+        return $this->orderRepository->search($criteria, $context)->getEntities();
+    }
+
+    /**
+     * What orderSummaries() reads from each order.
+     */
+    public static function addSummaryAssociations(Criteria $criteria): void
+    {
         $criteria->addAssociation('currency');
         $criteria->addAssociation('stateMachineState');
         $criteria->addAssociation('transactions.stateMachineState');
         $criteria->addAssociation('deliveries.stateMachineState');
+    }
 
-        return $this->orderRepository->search($criteria, $context)->getEntities();
+    /**
+     * Each order as customer_info lists it, in the given order: number,
+     * placed_at, status code and label (in the order's language), total and
+     * currency. Shared with orders_by_email, so both answer an order the same.
+     *
+     * @param OrderCollection $orders loaded with addSummaryAssociations()
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function orderSummaries(OrderCollection $orders): array
+    {
+        $statuses = [];
+        foreach ($orders as $order) {
+            $statuses[$order->getId()] = OrderStatusService::statusCode(
+                $order->getStateMachineState(),
+                OrderStatusService::latestTransaction($order)?->getStateMachineState(),
+                $order->getDeliveries()?->first()?->getStateMachineState(),
+            );
+        }
+        $labels = $this->stateNames(array_filter(array_map(static fn (array $status): ?string => $status[1]?->getId(), $statuses)));
+
+        $summaries = [];
+        foreach ($orders as $order) {
+            $summaries[] = $this->orderData($order, $statuses[$order->getId()], $labels);
+        }
+
+        return $summaries;
     }
 
     /**

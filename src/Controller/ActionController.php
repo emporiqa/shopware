@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Emporiqa\ShopwarePlugin\Controller;
 
+use Emporiqa\ShopwarePlugin\EmporiqaIntegration;
 use Emporiqa\ShopwarePlugin\Service\ActionGuard;
 use Emporiqa\ShopwarePlugin\Service\ConfigServiceInterface;
 use Emporiqa\ShopwarePlugin\Service\ConnectServiceInterface;
 use Emporiqa\ShopwarePlugin\Service\CustomerInfoService;
 use Emporiqa\ShopwarePlugin\Service\CustomerPriceService;
+use Emporiqa\ShopwarePlugin\Service\OrdersByEmailService;
 use Emporiqa\ShopwarePlugin\Service\OrderStatusService;
 use Emporiqa\ShopwarePlugin\Service\SignatureHelper;
 use Psr\Log\LoggerInterface;
@@ -26,8 +28,13 @@ use Symfony\Component\Routing\Attribute\Route;
  *   actions/customer-prices  what one signed-in customer pays, signed the same way
  *   actions/customer-info    who the signed-in customer is and their newest orders,
  *                            signed the same way
+ *   actions/orders-by-email  the newest orders placed with one email address, for
+ *                            the store's team, signed the same way
  *   actions/verify           the origin proof during one-click connect, and the
  *                            signed endpoint challenge
+ *
+ * Every signed answer carries X-Emporiqa-Plugin-Version; the unsigned
+ * refusals (401, 503) and the origin proof do not.
  */
 #[Route(defaults: ['_routeScope' => ['storefront']])]
 class ActionController extends StorefrontController
@@ -36,6 +43,7 @@ class ActionController extends StorefrontController
         'frontend.emporiqa.actions.order_status',
         'frontend.emporiqa.actions.customer_prices',
         'frontend.emporiqa.actions.customer_info',
+        'frontend.emporiqa.actions.orders_by_email',
         'frontend.emporiqa.actions.verify',
     ];
 
@@ -49,6 +57,7 @@ class ActionController extends StorefrontController
         private readonly ActionGuard $guard,
         private readonly LoggerInterface $logger,
         private readonly CustomerInfoService $customerInfo,
+        private readonly OrdersByEmailService $ordersByEmail,
     ) {
     }
 
@@ -146,10 +155,23 @@ class ActionController extends StorefrontController
         );
     }
 
+    #[Route(path: '/emporiqa/actions/orders-by-email', name: 'frontend.emporiqa.actions.orders_by_email', methods: ['POST'], defaults: ['XmlHttpRequest' => true, '_loginRequired' => false, '_httpCache' => false])]
+    public function ordersByEmail(Request $request, SalesChannelContext $context): Response
+    {
+        return $this->signedAction(
+            $request,
+            $context,
+            'orders_by_email',
+            fn (array $payload, string $storeId) => $this->guard->ordersByEmailLimitHit($storeId, OrdersByEmailService::email($payload)),
+            fn (array $payload, string $storeId) => $this->ordersByEmail->handle($payload, $context->getContext(), $storeId),
+        );
+    }
+
     /**
      * One signed, read-only action: signature, request_id replay (the same
-     * answer for 10 minutes), rate limit, then the handler. A handler
-     * answering null means the request was malformed (400).
+     * answer for 10 minutes), rate limit, then the handler. A body for
+     * another rule is a signed 404 `disabled`; a handler answering null means
+     * the request was malformed (400).
      *
      * @param callable(array<string, mixed>, string): ?array{scope: string, retry_after: int} $limit
      * @param callable(array<string, mixed>, string): ?array<string, mixed> $handle
@@ -168,8 +190,11 @@ class ActionController extends StorefrontController
 
             $payload = json_decode($body, true);
             $requestId = $this->requestId($payload);
-            if ($requestId === null || !\is_array($payload) || ($payload['rule'] ?? null) !== $rule) {
+            if ($requestId === null || !\is_array($payload)) {
                 return $this->respond(400, ['status' => 'error', 'message_code' => 'invalid_field'], $secret, $storeId, '');
+            }
+            if (($payload['rule'] ?? null) !== $rule) {
+                return $this->respond(404, ['status' => 'error', 'message_code' => 'disabled'], $secret, $storeId, $requestId);
             }
 
             $remembered = $this->guard->remembered($storeId, $requestId);
@@ -211,7 +236,7 @@ class ActionController extends StorefrontController
      */
     public static function describe(\Throwable $e): string
     {
-        return $e::class . ' at ' . basename($e->getFile()) . ':' . $e->getLine();
+        return $e::class . ' (code ' . $e->getCode() . ') at ' . basename($e->getFile()) . ':' . $e->getLine();
     }
 
     /**
@@ -275,7 +300,7 @@ class ActionController extends StorefrontController
 
     /**
      * @param array<string, mixed>|string $envelope an array is encoded; a string is an encoded body (a remembered answer)
-     * @param string|null $requestId when set, the answer carries X-Emporiqa-Response-Signature
+     * @param string|null $requestId when set, the answer carries X-Emporiqa-Response-Signature and X-Emporiqa-Plugin-Version
      * @param array<string, string> $headers
      */
     private function respond(
@@ -292,6 +317,7 @@ class ActionController extends StorefrontController
         if ($requestId !== null && $secret !== '' && $storeId !== '') {
             $key = SignatureHelper::deriveKey($secret, SignatureHelper::LABEL_RESPONSE, $storeId);
             $headers['X-Emporiqa-Response-Signature'] = SignatureHelper::buildHeader($key, $requestId . '.' . $body);
+            $headers['X-Emporiqa-Plugin-Version'] = 'shopware/' . EmporiqaIntegration::PLUGIN_VERSION;
         }
 
         return new Response($body, $status, $headers);

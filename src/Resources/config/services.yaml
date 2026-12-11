@@ -144,6 +144,10 @@ services:
             $orderRepository: '@order.repository'
             $connection: '@Doctrine\DBAL\Connection'
 
+    Emporiqa\ShopwarePlugin\Service\OrdersByEmailService:
+        arguments:
+            $orderRepository: '@order.repository'
+
     Emporiqa\ShopwarePlugin\Controller\ActionController:
         public: true
 

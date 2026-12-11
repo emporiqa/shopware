@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0 (2026-12-11)
+
+### Added
+- **Orders by email, for your team.** A read-only endpoint (`/emporiqa/actions/orders-by-email`) that tells Emporiqa the orders placed with one email address: the 10 newest from the last two years, newest first, each with its order number, date, status, total and currency, so your team sees a customer's orders next to their email in the Emporiqa dashboard without asking for an order number. It is called for your team only, never for shoppers. It lists exactly the orders Order status opens with that email: the order's email must match exactly (upper and lower case aside, never a partial match), guest and account orders alike, only in the sales channels synced to your Emporiqa store. Nothing else is sent: no names, addresses, ids or the email itself. Signed both ways and deduplicated on `request_id` like Order status, and limited to 10 calls per email address and 300 per store every 10 minutes, counted apart from Order status. Emporiqa will use it in a coming release.
+
+### Changed
+- Every signed answer of the action endpoints, verify included, carries `X-Emporiqa-Plugin-Version`, so Emporiqa knows which version answered. The unsigned refusals (401 and 503) do not.
+- A call to an action endpoint with another rule's name is answered with a signed 404 `disabled` instead of a 400.
+- Errors of the action endpoints and the old order tracking are logged with the exception's code besides its class, file and line, still never its message.
+- README: the product tour link, your team's inbox in the Emporiqa dashboard, and a link to the pricing page in place of the listed rates.
+
 ## 1.5.0 (2026-11-09)
 
 ### Added

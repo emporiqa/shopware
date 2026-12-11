@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0 (2026-12-11)
+
+### Hinzugefügt
+- **Bestellungen per E-Mail-Adresse, für Ihr Team.** Ein schreibgeschützter Endpunkt (`/emporiqa/actions/orders-by-email`), der Emporiqa die Bestellungen nennt, die mit einer E-Mail-Adresse aufgegeben wurden: die 10 neuesten der letzten zwei Jahre, die neueste zuerst, jeweils mit Bestellnummer, Datum, Status, Gesamtbetrag und Währung, damit Ihr Team die Bestellungen eines Kunden im Emporiqa-Dashboard neben seiner E-Mail sieht, ohne nach einer Bestellnummer zu fragen. Er wird nur für Ihr Team aufgerufen, nie für Kunden. Aufgeführt werden genau die Bestellungen, die „Order status“ mit dieser E-Mail-Adresse finden würde: Die E-Mail-Adresse der Bestellung muss genau übereinstimmen (Groß- und Kleinschreibung ausgenommen, nie eine Teilübereinstimmung), Gast- und Kontobestellungen gleichermaßen, nur in den Verkaufskanälen, die mit Ihrem Emporiqa-Shop synchronisiert werden. Sonst wird nichts gesendet: keine Namen, Adressen oder IDs und auch nicht die E-Mail-Adresse selbst. Beidseitig signiert und über `request_id` dedupliziert wie „Order status“, begrenzt auf 10 Aufrufe pro E-Mail-Adresse und 300 pro Shop alle 10 Minuten, getrennt von „Order status“ gezählt. Emporiqa nutzt ihn in einer kommenden Version.
+
+### Geändert
+- Jede signierte Antwort der Aktions-Endpunkte, auch die Adressprüfung (`verify`), trägt `X-Emporiqa-Plugin-Version`, damit Emporiqa weiß, welche Version geantwortet hat. Die unsignierten Ablehnungen (401 und 503) tragen ihn nicht.
+- Ein Aufruf eines Aktions-Endpunkts mit dem Namen einer anderen Regel wird mit einem signierten 404 `disabled` statt mit 400 beantwortet.
+- Fehler der Aktions-Endpunkte und der alten Bestellverfolgung werden neben Klasse, Datei und Zeile der Ausnahme auch mit ihrem Code protokolliert, weiterhin nie mit ihrer Meldung.
+- README: Link zur Produkttour, das Team-Postfach im Emporiqa-Dashboard und ein Link zur Preisseite statt der aufgeführten Preise.
+
 ## 1.5.0 (2026-11-09)
 
 ### Hinzugefügt

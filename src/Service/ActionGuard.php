@@ -38,7 +38,12 @@ class ActionGuard
 
     public const INFO_RATE_PER_STORE = 600;
 
-    private const STORE_BUCKETS = ['store', 'customer_prices:store', 'customer_info:store'];
+    /** orders_by_email: per email and per store, per window, counted apart from order_status. */
+    public const ORDERS_RATE_PER_EMAIL = 10;
+
+    public const ORDERS_RATE_PER_STORE = 300;
+
+    private const STORE_BUCKETS = ['store', 'customer_prices:store', 'customer_info:store', 'orders_by_email:store'];
 
     public function __construct(
         private readonly Connection $connection,
@@ -154,6 +159,23 @@ class ActionGuard
             'customer_info:store' => self::INFO_RATE_PER_STORE,
             'customer_info:customer:' . strtolower($customerId) => self::INFO_RATE_PER_CUSTOMER,
         ], $now);
+    }
+
+    /**
+     * orders_by_email: count this call against its email and the store, in
+     * buckets of its own.
+     *
+     * @return array{scope: string, retry_after: int}|null
+     */
+    public function ordersByEmailLimitHit(string $storeId, string $email, ?int $now = null): ?array
+    {
+        $buckets = ['orders_by_email:store' => self::ORDERS_RATE_PER_STORE];
+        $email = mb_strtolower(trim($email));
+        if ($email !== '') {
+            $buckets['orders_by_email:email:' . $email] = self::ORDERS_RATE_PER_EMAIL;
+        }
+
+        return $this->count($storeId, $buckets, $now);
     }
 
     /**

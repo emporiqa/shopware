@@ -87,11 +87,7 @@ class OrderStatusService
         if ($missing !== []) {
             return ['status' => 'rejected', 'ask' => $missing, 'message_code' => 'missing_field'];
         }
-        if (
-            mb_strlen($orderNumber) > 64
-            || preg_match('/[\s\x00-\x1f\x7f]/u', $orderNumber)
-            || ($email !== '' && filter_var($email, \FILTER_VALIDATE_EMAIL) === false)
-        ) {
+        if (!self::isValidOrderNumber($orderNumber) || ($email !== '' && filter_var($email, \FILTER_VALIDATE_EMAIL) === false)) {
             return ['status' => 'rejected', 'message_code' => 'invalid_field'];
         }
 
@@ -107,20 +103,42 @@ class OrderStatusService
     }
 
     /**
+     * An order number this lookup accepts: orders_by_email lists no other,
+     * since a listed number must open here.
+     */
+    public static function isValidOrderNumber(string $orderNumber): bool
+    {
+        return $orderNumber !== '' && mb_strlen($orderNumber) <= 64 && !preg_match('/[\s\x00-\x1f\x7f]/u', $orderNumber);
+    }
+
+    /**
+     * The sales channels this lookup searches for the signing store: the
+     * ticked ones, else every synced one, each set to this Emporiqa store.
+     * orders_by_email searches the same.
+     *
+     * @return list<string>
+     */
+    public function salesChannelIds(string $storeId): array
+    {
+        $salesChannelIds = $this->config->getEnabledSalesChannels();
+        if ($salesChannelIds === []) {
+            $salesChannelIds = array_map('strval', array_keys($this->channelResolver->getMapping()));
+        }
+
+        return array_values(array_filter(
+            $salesChannelIds,
+            fn (string $id): bool => $this->config->getStoreId($id) === $storeId,
+        ));
+    }
+
+    /**
      * The newest order with this number, in a synced sales channel of the
      * signing store, that the caller owns. Number ranges can be per sales
      * channel, so one number may match several orders.
      */
     private function findOrder(string $orderNumber, string $email, string $customerId, string $storeId, Context $context): ?OrderEntity
     {
-        $salesChannelIds = $this->config->getEnabledSalesChannels();
-        if ($salesChannelIds === []) {
-            $salesChannelIds = array_map('strval', array_keys($this->channelResolver->getMapping()));
-        }
-        $salesChannelIds = array_values(array_filter(
-            $salesChannelIds,
-            fn (string $id): bool => $this->config->getStoreId($id) === $storeId,
-        ));
+        $salesChannelIds = $this->salesChannelIds($storeId);
         if ($salesChannelIds === []) {
             return null;
         }
@@ -179,17 +197,23 @@ class OrderStatusService
      */
     private function ownedBy(OrderEntity $order, string $email, string $customerId): bool
     {
+        if ($email !== '') {
+            return self::emailMatches($order, $email);
+        }
+        $orderCustomerId = strtolower((string) $order->getOrderCustomer()?->getCustomerId());
+
+        return $customerId !== '' && $orderCustomerId !== '' && hash_equals($orderCustomerId, $customerId);
+    }
+
+    /**
+     * The order's email equals this one, case aside. orders_by_email keeps
+     * only the orders this accepts, so a listed order always opens here.
+     */
+    public static function emailMatches(OrderEntity $order, string $email): bool
+    {
         $orderCustomer = $order->getOrderCustomer();
-        if ($orderCustomer === null) {
-            return false;
-        }
-        if ($email === '') {
-            $orderCustomerId = strtolower((string) $orderCustomer->getCustomerId());
 
-            return $customerId !== '' && $orderCustomerId !== '' && hash_equals($orderCustomerId, $customerId);
-        }
-
-        return mb_strtolower(trim($orderCustomer->getEmail())) === mb_strtolower($email);
+        return $orderCustomer !== null && $email !== '' && mb_strtolower(trim($orderCustomer->getEmail())) === mb_strtolower(trim($email));
     }
 
     /**

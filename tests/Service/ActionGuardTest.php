@@ -244,4 +244,52 @@ class ActionGuardTest extends TestCase
 
         $this->assertSame('store', (new ActionGuard($connection))->customerInfoLimitHit('st_1', 'customer-a')['scope']);
     }
+
+    public function testOrdersByEmailIsLimitedPerEmailCaseAside(): void
+    {
+        $guard = new ActionGuard($this->connection);
+        for ($i = 0; $i < ActionGuard::ORDERS_RATE_PER_EMAIL; ++$i) {
+            $this->assertNull($guard->ordersByEmailLimitHit('st_1', $i % 2 === 0 ? 'anna@example.com' : ' Anna@Example.COM ', 1_000_000));
+        }
+
+        $hit = $guard->ordersByEmailLimitHit('st_1', 'anna@example.com', 1_000_000);
+
+        $this->assertSame('value', $hit['scope']);
+        $this->assertSame(1_000_200 - 1_000_000, $hit['retry_after']);
+        // Another address is still answered.
+        $this->assertNull($guard->ordersByEmailLimitHit('st_1', 'ben@example.com', 1_000_000));
+    }
+
+    public function testOrdersByEmailHasAStoreCeilingOfItsOwn(): void
+    {
+        $guard = new ActionGuard($this->connection);
+        for ($i = 0; $i < ActionGuard::ORDERS_RATE_PER_STORE; ++$i) {
+            $guard->ordersByEmailLimitHit('st_1', 'customer' . $i . '@example.com', 1_000_000);
+        }
+
+        $this->assertSame('store', $guard->ordersByEmailLimitHit('st_1', 'new@example.com', 1_000_000)['scope']);
+    }
+
+    /**
+     * The team's lookups by address never use up Order status' limits for
+     * the same email, nor the other way round.
+     */
+    public function testOrdersByEmailAndOrderStatusCountApart(): void
+    {
+        $guard = new ActionGuard($this->connection);
+        for ($i = 0; $i < ActionGuard::ORDERS_RATE_PER_EMAIL; ++$i) {
+            $guard->ordersByEmailLimitHit('st_1', 'anna@example.com', 1_000_000);
+        }
+
+        $this->assertNotNull($guard->ordersByEmailLimitHit('st_1', 'anna@example.com', 1_000_000));
+        $this->assertNull($guard->rateLimitHit('st_1', '10001', 'anna@example.com', 1_000_000));
+    }
+
+    public function testOrdersByEmailLimitsFailClosed(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeStatement')->willThrowException(new \RuntimeException('table missing'));
+
+        $this->assertSame('store', (new ActionGuard($connection))->ordersByEmailLimitHit('st_1', 'anna@example.com')['scope']);
+    }
 }
