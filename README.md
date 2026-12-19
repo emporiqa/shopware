@@ -1,8 +1,10 @@
-# Emporiqa: AI Chatbot for Shopware 6
+# Emporiqa: AI Chatbot and Help Desk for Shopware 6
 
 *[Deutsche Fassung](README_de-DE.md)*
 
-[Emporiqa](https://emporiqa.com) is an AI shop assistant for sales and support, in the chat on your shop and in your shop's customer emails, working with your team: a person can take over any chat, and your team answers chats and customer emails from your Emporiqa dashboard, where the team inbox and every team member are included. Before the purchase, shoppers describe what they need or upload a photo, and it finds matching products from your catalog, compares them and adds them to the cart. After it, it answers questions from your CMS pages and tells customers where their order is. A signed-in customer sees their own prices, as your shop calculates them, and is greeted by name. It answers in 65 languages. It also drafts replies to your shop's customer emails, and answers customers on your shop's WhatsApp, Telegram, Messenger and Instagram (see below). This plugin syncs your product catalog and CMS pages to Emporiqa, embeds the chat widget on your storefront, and exposes endpoints for in-chat cart operations and order tracking.
+[Emporiqa](https://emporiqa.com) is the AI shop assistant and help desk for your Shopware shop. It answers your customers from your own catalog, in your shop, by email and on WhatsApp, Messenger, Instagram and Telegram, and your team steps in when needed.
+
+Before the purchase, shoppers describe what they need or upload a photo, and it finds matching products from your catalog with current price and stock, compares them and adds them to the cart. After it, it answers questions from your CMS pages and tells customers where their order is. A signed-in customer sees their own prices, as your shop calculates them, and is greeted by name. It answers in 65 languages. It drafts replies to your shop's customer emails, which your team checks and sends. Every chat, customer email and messaging-app message is in one dashboard, where everyone sees who has which customer, and anyone on the team can take over a chat and hand it back to the AI. This plugin syncs your product catalog and CMS pages to Emporiqa, embeds the chat widget on your storefront, and exposes endpoints for in-chat cart operations and order tracking.
 
 **Does it work with Shopware AI (AI Copilot)?** Yes, alongside it. Shopware AI mostly helps you in the Administration, writing and translating texts; Emporiqa is the AI chatbot your shoppers talk to, before and after they buy. Emporiqa hosts the AI, so there is no OpenAI or other AI provider key to set up, and the AI costs are included.
 
@@ -19,7 +21,7 @@
 
 - Shopware 6.6 or 6.7. Self-hosted Shopware 6 (incl. PaaS). Not Shopware Cloud. Not in the Shopware Store: install from GitHub or Composer.
 - PHP 8.2+
-- An [Emporiqa account](https://emporiqa.com/platform/create-store/), a paid service (see [Pricing](#pricing)). Every store starts with free credit, and no card is needed to sign up
+- An [Emporiqa account](https://emporiqa.com/platform/create-store/), a paid service (see [Pricing](#pricing)). Every store starts with $25 of signup credit, and no card is needed to sign up
 
 ## Installation
 
@@ -42,25 +44,25 @@ bin/console cache:clear
 
 After installing by either method above:
 
-1. Open the Emporiqa extension and click **Connect to Emporiqa**. A new tab opens on emporiqa.com. Create a free account (no card required, free credit to start) or sign in if you already have one, then pick the store you want to connect (or create a new one). The plugin is connected when you return.
+1. Open the Emporiqa extension and click **Connect to Emporiqa**. A new tab opens on emporiqa.com. Create an account (no card required, $25 signup credit) or sign in if you already have one, then pick the store you want to connect (or create a new one). The plugin is connected when you return.
 2. On the **Sync** tab, click **Sync All**. The plugin sends your products and pages.
 3. When the sync is done, test the chat in your [Emporiqa dashboard](https://emporiqa.com/platform/) and press **Go live**. New stores start with the chat off: shoppers see nothing on your storefront until you do.
 
 **On HTTP, or prefer to paste credentials yourself?** In the Connection settings, paste a **Store ID** and **Webhook Secret** from your Emporiqa dashboard under **Settings → Integration**. Both ways connect the plugin.
 
-**Order status.** Once Emporiqa offers ready-made rules to your store (after connecting or a Test connection), the Settings tab shows a **Ready-made rules** card with the plugin's **Order status address**. Click **Open in Emporiqa** next to Order status, then in Emporiqa click **Try it** to test the rule and **Go live** to switch it on. You do not need to copy anything: Emporiqa fills in your shop's address by itself when you connect in one click. If it ever asks for the address, use the one on the card (it has a Copy button). The rule answers "Where is my order?" from your Shopware orders: a signed-in shopper only gives the order number, a guest also gives the order email. Once the order is proven theirs, the chat can tell them its status, date, tracking, delivery time, items and total, and when they ask, the payment, shipping and billing details. The other ready-made rules in Emporiqa (**Settings > Rules**) pass returns, cancellations, order changes, quotes and invoice requests to your team by email.
+**Order status.** Once Emporiqa offers ready-made rules to your store (after connecting or a Test connection), the Settings tab shows a **Ready-made rules** card with the plugin's **Order status address**. Click **Open in Emporiqa** next to Order status, then in Emporiqa click **Try it** to test the rule and **Go live** to switch it on. You do not need to copy anything: Emporiqa fills in your shop's address by itself when you connect in one click. If it ever asks for the address, use the one on the card (it has a Copy button). The rule answers "Where is my order?" from your Shopware orders: a signed-in shopper gives just the order number, a guest also gives the order email. Once the order is proven theirs, the chat can tell them its status, date, tracking, delivery time, items and total, and when they ask, the payment, shipping and billing details. The other ready-made rules in Emporiqa (**Settings > Rules**) pass returns, cancellations, order changes, quotes and invoice requests to your team by email.
 
-**Customer info.** For a signed-in shopper the plugin also answers Emporiqa's signed customer info call: the name and email of their customer account and their 10 newest orders (number, date, status and total), so the chat answers "where is my order?" with their newest order when they give no number, and fills in their email in your rules. Only the account's own orders in the sales channels synced to your Emporiqa store are included; a guest order placed with the same email is not. There is nothing to set up.
+**Customer info.** For a signed-in shopper the plugin also answers Emporiqa's signed customer info call: the name and email of their customer account and their 10 newest orders (number, date, status and total), so the chat answers "where is my order?" with their newest order when they give no number, and fills in their email in your rules. The account's own orders in the sales channels synced to your Emporiqa store are included, and a guest order placed with the same email is not. There is nothing to set up.
 
-**Orders by email, for your team.** The plugin also answers Emporiqa's signed orders-by-email call, made for your team in the Emporiqa dashboard and never for shoppers: the 10 newest orders placed with one email address in the last two years (number, date, status and total), so your team sees a customer's orders next to their email without asking for a number. It lists exactly the orders Order status opens with that email: the order's email must match exactly (upper and lower case aside), guest and account orders alike, only in the sales channels synced to your Emporiqa store. No names, addresses or the email itself are sent. There is nothing to set up.
+**Orders by email, for your team.** The plugin also answers Emporiqa's signed orders-by-email call, made for your team in the Emporiqa dashboard and never for shoppers: the 10 newest orders placed with one email address in the last two years (number, date, status and total), so your team sees a customer's orders next to their email without asking for a number. It lists exactly the orders Order status opens with that email: the order's email must match exactly (upper and lower case aside), guest and account orders alike, within the sales channels synced to your Emporiqa store. No names, addresses or the email itself are sent. There is nothing to set up.
 
 The older order tracking keeps working as before for stores that use it; a new install has it switched off, since the Order status rule replaces it. Where ready-made rules are offered it sits under **Advanced** as *Old order tracking (deprecated)*: once Order status is on, remove its address in your Emporiqa dashboard (**Settings > Integration > For your developer > Order tracking API URL**), then switch it off.
 
-**Customer emails.** In your Emporiqa dashboard, connect your shop's mailbox (Gmail, Google Workspace, Microsoft 365, Outlook.com, IONOS, Strato, OVHcloud or any IMAP mailbox) and Emporiqa drafts each reply from your catalog and pages, in the customer's language. Order details in drafts, and automatic replies, work on Gmail, Google Workspace and Microsoft (Outlook.com and Microsoft 365). Automatic replies are off until you switch them on. They cover only topics your team has already answered many times without changing the draft, and each waits 10 minutes so anyone can stop it. Every other reply is a draft your team checks and sends from your own address. Emporiqa never refunds, cancels or changes an order. There is nothing to set up in Shopware. See [emporiqa.com/customer-emails/](https://emporiqa.com/customer-emails/).
+**Customer emails.** In your Emporiqa dashboard, connect your shop's mailbox (Gmail, Google Workspace, Microsoft 365, Outlook.com, IONOS, Strato, OVHcloud or any IMAP mailbox) and Emporiqa drafts each reply from your catalog and pages, in the customer's language. Order details in drafts, and automatic replies, work on Gmail, Google Workspace and Microsoft (Outlook.com and Microsoft 365). Automatic replies are off until you switch them on. They cover topics your team has already answered many times without changing the draft, and no others, and each waits 10 minutes so anyone can stop it. Every other reply is a draft your team checks and sends from your own address. Emporiqa never refunds, cancels or changes an order. There is nothing to set up in Shopware. See [emporiqa.com/customer-emails/](https://emporiqa.com/customer-emails/).
 
 **WhatsApp, Telegram, Messenger and Instagram.** In your Emporiqa dashboard, connect your shop's own WhatsApp Business number (through Meta's sign-in, with no separate WhatsApp provider), your Telegram bot, and your Facebook Page with its linked Instagram professional account. The same AI shop assistant answers customers there from your catalog and pages, with product cards and reply buttons, and your team takes over any of those conversations in the same dashboard. Nothing to set up in this plugin for it ([WhatsApp](https://emporiqa.com/whatsapp-chatbot/), [all messaging apps](https://emporiqa.com/messaging-apps/)).
 
-**Your team's inbox.** Your team answers chats and customer emails in your Emporiqa dashboard, with unlimited team members and no seat fees. Anyone on the team can take over a chat, transfer it to a colleague, reply with saved replies and hand it back to the AI with a note only the team sees. Each chat that needs someone carries a label with the reason, such as a refund, a complaint or a question the chat could not answer. Mine lists the chats you hold, and New reply marks the ones where the shopper wrote back. If nobody picks up a live request within a few minutes (you choose how many, or switch it off), the chat tells the shopper and answers again, and the request waits for your team's follow-up. Alerts reach you by email, Slack, Microsoft Teams, Discord or Google Chat. There is nothing to set up in Shopware.
+**The help desk for your team.** Every chat, customer email and WhatsApp, Messenger, Instagram and Telegram message is in your Emporiqa dashboard, with unlimited team members and no seat fees. Anyone on the team can take over a chat, transfer it to a colleague, reply with saved replies and hand it back to the AI with a note the team alone sees. Each chat that needs someone carries a label with the reason, such as a refund, a complaint or a question the chat could not answer. Mine lists the chats you hold, and New reply marks the ones where the shopper wrote back. For customer emails you can set a reply target of 1 to 72 business hours, and emails that wait longer are marked late; customers never see it. If nobody picks up a live request within a few minutes (you choose how many, or switch it off), the chat tells the shopper and answers again, and the request waits for your team's follow-up. Alerts reach you by email, Slack, Microsoft Teams, Discord or Google Chat. There is nothing to set up in Shopware.
 
 ## Configuration
 
@@ -86,11 +88,11 @@ The recommended path is **Connect to Emporiqa** (one-click handshake, no credent
 | Batch Size | Products/pages per webhook request during bulk sync | 50 |
 | Old order tracking (deprecated) | Shown where ready-made rules are offered; replaced by the Order status rule | Off on a new install; an update keeps your setting |
 
-The **Sync** tab shows how many products and pages a sync sends: products visible in a synced sales channel, and pages reachable there (a category page only when it has text of its own, the home page only when it has any text).
+The **Sync** tab shows how many products and pages a sync sends: products visible in a synced sales channel, and pages reachable there (a category page when it has text of its own, the home page when it has any text).
 
 **Headless sales channels** (type Headless/API) are not synced: Shopware creates no product page addresses (SEO URLs) for them, so the chat would have no product links to give. Storefront sales channels are synced as usual. Test connection and the Sync tab name any active headless channel that shows products. The chat widget comes with the Storefront theme; on a frontend Shopware does not render, add it with the [embed code](https://emporiqa.com/docs/widget-embedding/).
 
-In-chat cart operations are always enabled. The signed-in shopper's identity reaches the chat only from an uncached endpoint when the chat opens, never through the page or the widget URL.
+In-chat cart operations are always enabled. The signed-in shopper's identity reaches the chat from an uncached endpoint when the chat opens, never through the page or the widget URL.
 
 **Put the chat on your pages** (Settings tab, once connected) gives three snippets to copy: a question link, a link that opens the chat and a chat page. Paste them into a Shopping Experiences HTML element (Shopware 6.6.1 and newer); text elements and product descriptions keep the links. The plugin adds nothing to your storefront by itself; see [Open the chat from your page](https://emporiqa.com/docs/widget-embedding/#open-from-page).
 
@@ -229,7 +231,7 @@ Every service is defined against an interface (`ProductFormatterInterface`, `Cms
 
 ## Pricing
 
-The plugin is free. Emporiqa is a paid service: every store starts with free credit, and no card is needed to sign up. Your team's inbox and every team member are included, with no seat fees. Pricing: [emporiqa.com/pricing/](https://emporiqa.com/pricing/?utm_source=shopware&utm_medium=readme)
+The plugin costs nothing. Emporiqa is a paid service: you pay per conversation, with no monthly fee, and every store starts with $25 of signup credit, no card needed. The help desk and every team member are included, with no seat fees. Pricing: [emporiqa.com/pricing/](https://emporiqa.com/pricing/?utm_source=shopware&utm_medium=readme)
 
 ## Data protection
 
@@ -237,7 +239,7 @@ The application, databases and search index run on Hetzner servers in Germany. A
 
 ## Support
 
-Email support@emporiqa.com. Rosen Hristov works with every store himself, before and after the sale.
+Email support@emporiqa.com. Emporiqa is built and run by Rosel Group LTD, an EU software company in Sofia, Bulgaria, founded by Rosen Hristov, a former agency CTO. We work with every store ourselves, before and after the sale.
 
 ## License
 
