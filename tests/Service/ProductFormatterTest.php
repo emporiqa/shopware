@@ -7,6 +7,7 @@ namespace Emporiqa\ShopwarePlugin\Tests\Service;
 use Emporiqa\ShopwarePlugin\Service\ConfigServiceInterface;
 use Emporiqa\ShopwarePlugin\Service\GuestRuleResolverInterface;
 use Emporiqa\ShopwarePlugin\Service\ProductFormatter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Content\Category\CategoryCollection;
@@ -1418,6 +1419,170 @@ class ProductFormatterTest extends TestCase
         $row->setPrice(new PriceCollection([new Price($currencyId, $net, $gross, false, $listPrice)]));
 
         return $row;
+    }
+
+    /**
+     * The variant's own properties and contents, as its product page shows
+     * them; a property hidden there stays out of the variant. The parent's
+     * properties go out as before, hidden ones included: shops hide a group
+     * that only feeds the filters, and the chat finds products by it.
+     */
+    public function testVariantCarriesItsOwnPropertiesAndContents(): void
+    {
+        $litre = $this->unit('litre', 'Liter');
+        $small = $this->variant('small', ['purchaseUnit' => 0.5, 'properties' => $this->properties(['Load' => '9 kg', 'Supplier class' => 'B2'])]);
+        $large = $this->variant('large', ['purchaseUnit' => 2.5, 'unit' => $this->unit('kilo', 'Kilo')]);
+        $plain = $this->variant('plain', []);
+        $parent = $this->variant('parent', [
+            'unit' => $litre, 'purchaseUnit' => 1.0, 'properties' => $this->properties(['Load' => '5 kg', 'Supplier class' => 'A1']),
+            'children' => new ProductCollection([$small, $large, $plain]),
+        ]);
+
+        $attributes = array_map(
+            fn (array $item) => array_map(fn ($values) => (array) $values, $item['attributes']['']),
+            array_column($this->formatter->formatProduct($parent, $this->enDeContexts()), null, 'identification_number'),
+        );
+
+        $this->assertSame(['Load' => '5 kg', 'Supplier class' => 'A1'], $attributes['product-parent']['en']);
+        $this->assertSame(['Load' => '5 kg', 'Supplier class' => 'A1'], $attributes['product-parent']['de']);
+        $this->assertSame(['Load' => '9 kg', 'Content' => '0.5 litre'], $attributes['variation-small']['en']);
+        $this->assertSame(['Load' => '9 kg', 'Inhalt' => '0.5 Liter'], $attributes['variation-small']['de']);
+        $this->assertSame(['Content' => '2.5 kilo'], $attributes['variation-large']['en']);
+        $this->assertSame(['Content' => '1 litre'], $attributes['variation-plain']['en']);
+    }
+
+    /**
+     * The chat answers "what is the content in size M?" with the main product's
+     * value, so that value may only be there when it is true for every variant.
+     *
+     * @param list<array<string, mixed>> $variants
+     */
+    #[DataProvider('contentsOfVariants')]
+    public function testMainProductCarriesContentsOnlyWhenAllVariantsShareThem(array $variants, ?string $expected): void
+    {
+        $children = new ProductCollection();
+        foreach ($variants as $i => $fields) {
+            $children->add($this->variant('v' . $i, $fields));
+        }
+        $parent = $this->variant('parent', ['unit' => $this->unit('litre', 'Liter'), 'purchaseUnit' => 0.7, 'children' => $children]);
+
+        $attributes = (array) $this->formatter->formatProduct($parent, $this->enDeContexts())[0]['attributes']['']['en'];
+
+        $this->assertSame($expected, $attributes['Content'] ?? null);
+    }
+
+    /**
+     * @return array<string, array{list<array<string, mixed>>, ?string}>
+     */
+    public static function contentsOfVariants(): array
+    {
+        return [
+            'simple product' => [[], '0.7 litre'],
+            'all inherit' => [[[], []], '0.7 litre'],
+            'one has its own' => [[[], ['purchaseUnit' => 1.5]], null],
+            'all have the same of their own' => [[['purchaseUnit' => 1.5], ['purchaseUnit' => 1.5]], '1.5 litre'],
+            'the different one is switched off' => [[[], ['purchaseUnit' => 1.5, 'active' => false]], '0.7 litre'],
+        ];
+    }
+
+    public function testVariantIsOnlySentForTheSalesChannelsItIsSoldIn(): void
+    {
+        $contexts = [
+            'shop' => [['languageCode' => 'en', 'domainUrl' => 'https://a.example', 'currencyIso' => 'EUR', 'currencyId' => 'curr-eur', 'salesChannelId' => 'sc-1', 'languageId' => 'lang-en']],
+            'b2b' => [['languageCode' => 'en', 'domainUrl' => 'https://b.example', 'currencyIso' => 'EUR', 'currencyId' => 'curr-eur', 'salesChannelId' => 'sc-2', 'languageId' => 'lang-en']],
+        ];
+        $parent = $this->variant('parent', [
+            'visibilities' => $this->visibilities(['sc-1' => 30, 'sc-2' => 30]),
+            'children' => new ProductCollection([
+                $this->variant('inherits', ['visibilities' => $this->visibilities([])]),
+                $this->variant('only-b2b', ['visibilities' => $this->visibilities(['sc-2' => 10])]),
+                $this->variant('elsewhere', ['visibilities' => $this->visibilities(['sc-9' => 30])]),
+            ]),
+        ]);
+
+        $channels = array_column($this->formatter->formatProduct($parent, $contexts), 'channels', 'identification_number');
+
+        $this->assertSame(['shop', 'b2b'], $channels['variation-inherits']);
+        $this->assertSame(['b2b'], $channels['variation-only-b2b']);
+        $this->assertArrayNotHasKey('variation-elsewhere', $channels);
+    }
+
+    /**
+     * Austrian German inherits from German in Shopware, so the page there shows
+     * the German text, not the one of the shop's default language.
+     */
+    public function testALanguageShowsTheTextsOfTheOneItInheritsFrom(): void
+    {
+        $product = $this->variant('p', ['translated' => ['name' => 'Screw', 'description' => '']]);
+        $german = new \Shopware\Core\Content\Product\Aggregate\ProductTranslation\ProductTranslationEntity();
+        $german->assign(['languageId' => 'lang-de', 'name' => 'Schraube', 'description' => 'Aus Stahl']);
+        $german->setUniqueIdentifier('p-de');
+        $product->setTranslations(new \Shopware\Core\Content\Product\Aggregate\ProductTranslation\ProductTranslationCollection([$german]));
+
+        $base = ['domainUrl' => 'https://shop.example.com', 'currencyIso' => 'EUR', 'currencyId' => 'curr-eur', 'salesChannelId' => 'sc-1'];
+        $result = $this->formatter->formatProduct($product, ['' => [
+            $base + ['languageCode' => 'en', 'languageId' => 'lang-en', 'parentLanguageId' => ''],
+            $base + ['languageCode' => 'de-AT', 'languageId' => 'lang-at', 'parentLanguageId' => 'lang-de'],
+        ]])[0];
+
+        $this->assertSame(['en' => 'Screw', 'de-AT' => 'Schraube'], $result['names']['']);
+        $this->assertSame(['en' => '', 'de-AT' => 'Aus Stahl'], $result['descriptions']['']);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function variant(string $id, array $fields): ProductEntity
+    {
+        $product = (new ProductEntity())->assign($fields + [
+            'id' => $id, 'productNumber' => $id, 'active' => true, 'available' => true, 'availableStock' => 5, 'stock' => 5,
+            'isCloseout' => false, 'translated' => ['name' => $id],
+        ]);
+        $product->setUniqueIdentifier($id);
+
+        return $product;
+    }
+
+    /**
+     * @param array<string, string> $valueByGroup
+     */
+    private function properties(array $valueByGroup): \Shopware\Core\Content\Property\Aggregate\PropertyGroupOption\PropertyGroupOptionCollection
+    {
+        $options = new \Shopware\Core\Content\Property\Aggregate\PropertyGroupOption\PropertyGroupOptionCollection();
+        foreach ($valueByGroup as $name => $value) {
+            $group = (new \Shopware\Core\Content\Property\PropertyGroupEntity())
+                ->assign(['id' => $name, 'translated' => ['name' => $name], 'visibleOnProductDetailPage' => $name !== 'Supplier class']);
+            $option = (new \Shopware\Core\Content\Property\Aggregate\PropertyGroupOption\PropertyGroupOptionEntity())
+                ->assign(['id' => $name . $value, 'group' => $group, 'translated' => ['name' => $value]]);
+            $option->setUniqueIdentifier($name . $value);
+            $options->add($option);
+        }
+
+        return $options;
+    }
+
+    private function unit(string $name, string $german): \Shopware\Core\System\Unit\UnitEntity
+    {
+        $translation = (new \Shopware\Core\System\Unit\Aggregate\UnitTranslation\UnitTranslationEntity())->assign(['languageId' => 'lang-de', 'name' => $german]);
+        $translation->setUniqueIdentifier($german);
+
+        return (new \Shopware\Core\System\Unit\UnitEntity())->assign([
+            'id' => $name, 'translated' => ['name' => $name],
+            'translations' => new \Shopware\Core\System\Unit\Aggregate\UnitTranslation\UnitTranslationCollection([$translation]),
+        ]);
+    }
+
+    /**
+     * @return array<string, array<int, array<string, string>>>
+     */
+    private function enDeContexts(): array
+    {
+        $base = ['domainUrl' => 'https://shop.example.com', 'currencyIso' => 'EUR', 'currencyId' => 'curr-eur', 'salesChannelId' => 'sc-1'];
+
+        return ['' => [
+            $base + ['languageCode' => 'en', 'languageId' => 'lang-en'],
+            $base + ['languageCode' => 'de', 'languageId' => 'lang-de'],
+        ]];
     }
 
     /**

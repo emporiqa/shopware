@@ -44,16 +44,16 @@
             "connection": {
                 "title": "Verbindung",
                 "storeId": "Shop-ID",
-                "storeIdHelp": "Sie finden die Shop-ID in Ihrem Emporiqa-Dashboard unter „Settings“ → „Integration“ → „Integration overview“. Das Dashboard ist englischsprachig.",
+                "storeIdHelp": "Sie finden die Shop-ID in Ihrem Emporiqa-Dashboard unter „Einstellungen“ → „Integration“. Dort heißt sie „Store ID“.",
                 "webhookSecret": "Webhook-Geheimnis",
-                "webhookSecretHelp": "Sie finden das Webhook-Geheimnis in Ihrem Emporiqa-Dashboard unter „Settings“ → „Integration“ → „Integration overview“. Das Dashboard ist englischsprachig.",
+                "webhookSecretHelp": "Sie finden das Webhook-Geheimnis in Ihrem Emporiqa-Dashboard unter „Einstellungen“ → „Integration“. Dort heißt es „Connection Secret“.",
                 "testButton": "Verbindung testen",
                 "errorGeneric": "Verbindungstest fehlgeschlagen. Prüfen Sie Ihre Shop-ID und Ihr Webhook-Geheimnis.",
                 "saveFirst": "Speichern Sie Ihre Einstellungen, bevor Sie die Verbindung testen.",
                 "noProductFound": "Keine aktiven Produkte zum Testen gefunden. Verwende Test-Payload.",
                 "copyUrl": "URL kopieren",
                 "copied": "Kopiert.",
-                "orderTrackingUrlHelp": "Kopieren Sie diese URL in Ihr Emporiqa-Dashboard unter „Settings“ → „Integration“ → „Order tracking“. Das Dashboard ist englischsprachig.",
+                "orderTrackingUrlHelp": "Kopieren Sie diese URL in Ihr Emporiqa-Dashboard unter „Einstellungen“ → „Integration“ → „Für Ihren Entwickler“ → „URL der API für die Bestellverfolgung“.",
                 "testSuccess": "Verbindung erfolgreich.",
                 "clockSkew": "Die Uhr Ihres Servers geht um {minutes} Minuten falsch; Emporiqa lehnt Signaturen ab, die mehr als 5 Minuten abweichen. Bitten Sie Ihren Hoster, NTP zu aktivieren.",
                 "headlessChannels": "Nicht synchronisiert (Headless-Verkaufskanal): {names}. Shopware erzeugt für Headless-Kanäle keine Produktadressen (SEO-URLs), daher könnte der Chat dort nicht auf Produkte verlinken; synchronisiert werden nur Storefront-Verkaufskanäle. Das Chat-Widget kommt mit dem Storefront-Theme; auf einem Frontend, das Shopware nicht ausliefert, binden Sie es mit dem Einbettungscode ein: https://emporiqa.com/docs/widget-embedding/"
@@ -68,7 +68,7 @@
             "orderTracking": {
                 "urlLabel": "Bestellverfolgungs-URL",
                 "legacyLabel": "Alte Bestellverfolgung (veraltet)",
-                "legacyHelp": "Ersetzt durch die Regel „Order status“ oben. Zum Ausschalten entfernen Sie zuerst ihre Adresse in Ihrem Emporiqa-Dashboard („Settings“ → „Integration“ → „For your developer“ → „Order tracking API URL“), schalten Sie sie dann hier aus und klicken Sie auf „Speichern“."
+                "legacyHelp": "Ersetzt durch die Regel „Bestellstatus“ oben. Zum Ausschalten entfernen Sie zuerst ihre Adresse in Ihrem Emporiqa-Dashboard („Einstellungen“ → „Integration“ → „Für Ihren Entwickler“ → „URL der API für die Bestellverfolgung“), schalten Sie sie dann hier aus und klicken Sie auf „Speichern“."
             },
             "advanced": {
                 "title": "Erweitert",
@@ -97,7 +97,7 @@
         "sync": {
             "welcome": {
                 "title": "Mit Emporiqa verbunden. Nur noch ein Schritt.",
-                "body": "Senden Sie Ihre Produkte und Seiten an Emporiqa, damit der Chat etwas empfehlen kann. Alles wird im Hintergrund in Batches gesendet, Sie können diesen Tab schließen, sobald es startet.",
+                "body": "Senden Sie Ihre Produkte und Seiten an Emporiqa, damit der Chat etwas empfehlen kann. Lassen Sie diesen Browser-Tab offen, bis der Fortschrittsbalken voll ist.",
                 "sendCatalog": "Katalog senden",
                 "dismiss": "Später"
             },
@@ -152,8 +152,8 @@
             "copy": "Kopieren",
             "whereLabel": "Wo Sie die Schnipsel einfügen:",
             "where": "Das HTML-Element der Erlebniswelten (Shopware 6.6.1 und neuer) nimmt alle drei auf; in Textelementen und Produktbeschreibungen bleiben die Links erhalten.",
-            "siteLock": "Fragen werden sofort gesendet, sobald Ihr Shop in Emporiqa unter „Site lock“ eingetragen ist („Settings“ → „Security“); sonst werden sie nur ins Eingabefeld übernommen, und der Kunde sendet sie selbst ab.",
-            "openSecurity": "„Security“ in Emporiqa öffnen",
+            "siteLock": "Fragen werden sofort gesendet, sobald Ihr Shop in Emporiqa unter „Erlaubte Websites“ eingetragen ist („Einstellungen“ → „Sicherheit“); sonst werden sie nur ins Eingabefeld übernommen, und der Kunde sendet sie selbst ab.",
+            "openSecurity": "„Sicherheit“ in Emporiqa öffnen",
             "moreOptions": "Weitere Optionen"
         },
         "configLink": {
@@ -165,10 +165,10 @@
         },
         "rules": {
             "title": "Fertige Regeln",
-            "intro": "Regeln sagen dem Chat, was er tun soll, wenn ein Kunde nach etwas Bestimmtem fragt. Die Regel unten liest Ihre Shopware-Bestellungen über dieses Plugin. Klicken Sie auf „In Emporiqa öffnen“, um sie dort zu testen und einzuschalten. Regeln, die Ihren Shop nicht brauchen, etwa Rücksendeanfragen, legen Sie in Emporiqa unter „Settings“ → „Rules“ an. Das Dashboard ist englischsprachig.",
-            "suggestLegacyOff": "Die Regel „Order status“ ist eingeschaltet, die alte Bestellverfolgung unter „Erweitert“ wird also nicht mehr gebraucht. Entfernen Sie zuerst ihre Adresse in Ihrem Emporiqa-Dashboard („Settings“ → „Integration“ → „For your developer“ → „Order tracking API URL“), schalten Sie sie dann unter „Erweitert“ aus und klicken Sie auf „Speichern“.",
+            "intro": "Regeln sagen dem Chat, was er tun soll, wenn ein Kunde nach etwas Bestimmtem fragt. Die Regel unten liest Ihre Shopware-Bestellungen über dieses Plugin. Klicken Sie auf „In Emporiqa öffnen“, um sie dort zu testen und einzuschalten. Regeln, die Ihren Shop nicht brauchen, etwa Rücksendeanfragen, legen Sie in Emporiqa unter „Einstellungen“ → „Regeln“ an.",
+            "suggestLegacyOff": "Die Regel „Bestellstatus“ ist eingeschaltet, die alte Bestellverfolgung unter „Erweitert“ wird also nicht mehr gebraucht. Entfernen Sie zuerst ihre Adresse in Ihrem Emporiqa-Dashboard („Einstellungen“ → „Integration“ → „Für Ihren Entwickler“ → „URL der API für die Bestellverfolgung“), schalten Sie sie dann unter „Erweitert“ aus und klicken Sie auf „Speichern“.",
             "addressLabel": "Adresse für den Bestellstatus",
-            "addressHelp": "Emporiqa trägt sie für Sie ein, wenn Sie die Regel „Order status“ hinzufügen. Falls Sie doch einmal nach der Adresse gefragt werden, verwenden Sie diese.",
+            "addressHelp": "Emporiqa trägt sie für Sie ein, wenn Sie die Regel „Bestellstatus“ hinzufügen. Falls Sie doch einmal nach der Adresse gefragt werden, verwenden Sie diese.",
             "addressHttps": "Öffnen Sie diese Seite über https, um die Adresse zu sehen: Emporiqa ruft nur https-Adressen auf.",
             "orderStatus": "Bestellstatus",
             "orderStatusDescription": "Beantwortet „Wo ist meine Bestellung?“ aus Ihren Shopware-Bestellungen. Ein in Ihrem Shop angemeldeter Kunde nennt nur die Bestellnummer; ein Gast zusätzlich die E-Mail-Adresse der Bestellung.",

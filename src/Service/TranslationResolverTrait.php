@@ -6,12 +6,29 @@ namespace Emporiqa\ShopwarePlugin\Service;
 
 trait TranslationResolverTrait
 {
+    /** @var array<string, string> language ID => ID of the language it inherits from */
+    private array $parentLanguageIds = [];
+
     /**
-     * Resolve a translated string field for a given language, with fallback to default context.
+     * @param array<string, array<int, array<string, string>>> $channelContexts
+     */
+    private function readParentLanguages(array $channelContexts): void
+    {
+        foreach ($channelContexts as $contexts) {
+            $this->parentLanguageIds = array_column($contexts, 'parentLanguageId', 'languageId') + $this->parentLanguageIds;
+        }
+    }
+
+    /**
+     * Resolve a translated string field for a given language, with fallback to
+     * the language it inherits from and then to the default context.
      */
     private function getTranslatedString(object $entity, string $field, string $languageId): string
     {
         $own = $this->getOwnTranslatedString($entity, $field, $languageId);
+        if ($own === '') {
+            $own = $this->getOwnTranslatedString($entity, $field, $this->parentLanguageIds[$languageId] ?? '');
+        }
         if ($own !== '') {
             return $own;
         }
@@ -61,19 +78,19 @@ trait TranslationResolverTrait
 
     /**
      * Page title as the storefront shows it: the language's own SEO meta title, else
-     * its own name; only a language without any translation of its own falls back to
-     * the default language (a German page must not carry the English meta title).
+     * its own name, then the same of the language it inherits from; only a language
+     * without any of these falls back to the default language (a German page must not
+     * carry the English meta title).
      */
     private function getTranslatedTitle(object $entity, string $languageId): string
     {
-        $ownMetaTitle = $this->getOwnTranslatedString($entity, 'metaTitle', $languageId);
-        if ($ownMetaTitle !== '') {
-            return $ownMetaTitle;
-        }
-
-        $ownName = $this->getOwnTranslatedString($entity, 'name', $languageId);
-        if ($ownName !== '') {
-            return $ownName;
+        foreach ([$languageId, $this->parentLanguageIds[$languageId] ?? ''] as $id) {
+            foreach (['metaTitle', 'name'] as $field) {
+                $title = $this->getOwnTranslatedString($entity, $field, $id);
+                if ($title !== '') {
+                    return $title;
+                }
+            }
         }
 
         $metaTitle = $this->getTranslatedString($entity, 'metaTitle', $languageId);

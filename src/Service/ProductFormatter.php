@@ -18,6 +18,12 @@ class ProductFormatter implements ProductFormatterInterface
     /** Product state flag for digital/download products (Shopware\Core\Content\Product\State::IS_DOWNLOAD, deprecated class). */
     private const PRODUCT_STATE_DOWNLOAD = 'is-download';
 
+    /** The storefront's own label in front of the contents (detail.priceUnitName). */
+    private const CONTENT_LABELS = [
+        'cs' => 'Obsah', 'da' => 'Indhold', 'de' => 'Inhalt', 'es' => 'Contenido', 'fr' => 'Contenu',
+        'it' => 'Contenuto', 'nl' => 'Inhoud', 'pl' => 'Zawartość', 'sv' => 'Innehåll',
+    ];
+
     use TranslationResolverTrait;
 
     public function __construct(
@@ -36,6 +42,8 @@ class ProductFormatter implements ProductFormatterInterface
         array $channelContexts,
         ?string $syncSessionId = null,
     ): array {
+        $this->readParentLanguages($channelContexts);
+
         $productId = $product->getId();
         $parentSku = $product->getProductNumber();
         $defaultCategory = '';
@@ -97,7 +105,7 @@ class ProductFormatter implements ProductFormatterInterface
                     $channelNames[$langCode] = $this->getTranslatedString($product, 'name', $languageId);
                     $channelDescriptions[$langCode] = $this->getTranslatedString($product, 'description', $languageId);
                     $channelLinks[$langCode] = $this->getProductUrl($product, $domainUrl, $ctx['salesChannelId'] ?? null, $languageId ?: null);
-                    $channelAttributes[$langCode] = $this->getPropertyAttributes($product, $languageId) ?: new \stdClass();
+                    $channelAttributes[$langCode] = ($this->getPropertyAttributes($product, $languageId) + ($hasVariations ? [] : $this->getContentAttribute($product, null, $languageId, $langCode))) ?: new \stdClass();
                     $channelCategories[$langCode] = $this->getCategoryHierarchy($product, $defaultCategory, $languageId);
                 }
             }
@@ -178,10 +186,19 @@ class ProductFormatter implements ProductFormatterInterface
         $result = [$parentData];
 
         if ($children !== null) {
+            $childByContents = [];
             foreach ($children as $child) {
                 // Inactive variants must not ship in full payloads (mirrors
                 // the active-check used for availability events).
                 if (($child->getActive() ?? true) === false) {
+                    continue;
+                }
+
+                // A variant with sales channels of its own is for sale only there.
+                $childContexts = $child->getVisibilities()?->count()
+                    ? $this->filterByVisibility($child, $channelContexts, ProductVisibilityDefinition::VISIBILITY_LINK)
+                    : $channelContexts;
+                if ($childContexts === []) {
                     continue;
                 }
 
@@ -190,16 +207,31 @@ class ProductFormatter implements ProductFormatterInterface
                     $parentSku,
                     $names,
                     $images,
-                    $channelContexts,
+                    $childContexts,
                     $syncSessionId,
                     $parentMinPurchase,
                     $parentMaxPurchase,
                     $parentIsCloseout,
                     $product->getPrice(),
                     $product->getPrices(),
+                    $product,
                 );
 
                 $result[] = $variationData;
+                $childByContents[($child->getPurchaseUnit() ?? $product->getPurchaseUnit()) . ($child->getUnit() ?? $product->getUnit())?->getId()] = $child;
+            }
+
+            // The chat takes the main product's contents for those of a variant,
+            // so it only gets them when all its variants have the same.
+            if (\count($childByContents) === 1) {
+                foreach ($channelContexts as $channelKey => $contexts) {
+                    foreach ($contexts as $ctx) {
+                        $attribute = $this->getContentAttribute(reset($childByContents), $product, $ctx['languageId'] ?? '', $ctx['languageCode']);
+                        if ($attribute !== []) {
+                            $result[0]['attributes'][$channelKey][$ctx['languageCode']] = (array) $result[0]['attributes'][$channelKey][$ctx['languageCode']] + $attribute;
+                        }
+                    }
+                }
             }
         }
 
@@ -310,6 +342,7 @@ class ProductFormatter implements ProductFormatterInterface
         bool $parentIsCloseout = false,
         ?PriceCollection $parentPrice = null,
         ?ProductPriceCollection $parentRulePrices = null,
+        ?ProductEntity $parent = null,
     ): array {
         $variantId = $variant->getId();
         $channelKeys = array_keys($channelContexts);
@@ -358,7 +391,9 @@ class ProductFormatter implements ProductFormatterInterface
                     $baseName = $parentNames[$channelKey][$langCode] ?? $this->getTranslatedString($variant, 'name', $languageId);
                     $channelNames[$langCode] = $baseName . $optionSuffix;
                     $channelLinks[$langCode] = $this->getProductUrl($variant, $domainUrl, $ctx['salesChannelId'] ?? null, $languageId ?: null);
-                    $channelAttributes[$langCode] = !empty($variantOptionAttrs) ? $variantOptionAttrs : new \stdClass();
+                    $channelAttributes[$langCode] = ($variantOptionAttrs
+                        + $this->getPropertyAttributes($variant, $languageId, true)
+                        + $this->getContentAttribute($variant, $parent, $languageId, $langCode)) ?: new \stdClass();
                 }
             }
 
@@ -849,7 +884,7 @@ class ProductFormatter implements ProductFormatterInterface
     /**
      * @return array<string, string>
      */
-    private function getPropertyAttributes(ProductEntity $product, string $languageId): array
+    private function getPropertyAttributes(ProductEntity $product, string $languageId, bool $onlyShownOnPage = false): array
     {
         $properties = $product->getProperties();
         if ($properties === null || $properties->count() === 0) {
@@ -859,6 +894,9 @@ class ProductFormatter implements ProductFormatterInterface
         $grouped = [];
         foreach ($properties as $property) {
             $group = $property->getGroup();
+            if ($onlyShownOnPage && $group?->getVisibleOnProductDetailPage() === false) {
+                continue;
+            }
             $groupName = $group !== null ? $this->getTranslatedString($group, 'name', $languageId) : '';
             $valueName = $this->getTranslatedString($property, 'name', $languageId);
 
@@ -873,6 +911,24 @@ class ProductFormatter implements ProductFormatterInterface
         }
 
         return $result;
+    }
+
+    /**
+     * What the product page prints as "Content: 0.5 litre". A variant without
+     * an amount or unit of its own inherits the main product's.
+     *
+     * @return array<string, string>
+     */
+    private function getContentAttribute(ProductEntity $product, ?ProductEntity $parent, string $languageId, string $langCode): array
+    {
+        $unit = $product->getUnit() ?? $parent?->getUnit();
+        $amount = $product->getPurchaseUnit() ?? $parent?->getPurchaseUnit();
+        $unitName = $unit !== null ? $this->getTranslatedString($unit, 'name', $languageId) : '';
+        if ($unitName === '' || !$amount) {
+            return [];
+        }
+
+        return [self::CONTENT_LABELS[substr($langCode, 0, 2)] ?? 'Content' => $amount . ' ' . $unitName];
     }
 
     /**
@@ -911,7 +967,7 @@ class ProductFormatter implements ProductFormatterInterface
      * @param array<string, array<int, array<string, string>>> $channelContexts
      * @return array<string, array<int, array<string, string>>>
      */
-    private function filterByVisibility(ProductEntity $product, array $channelContexts): array
+    private function filterByVisibility(ProductEntity $product, array $channelContexts, int $minimum = ProductVisibilityDefinition::VISIBILITY_SEARCH): array
     {
         $visibilities = $product->getVisibilities();
         if ($visibilities === null) {
@@ -923,7 +979,7 @@ class ProductFormatter implements ProductFormatterInterface
         // Shopware's own product search: VISIBILITY_SEARCH and up.
         $visibleSalesChannelIds = [];
         foreach ($visibilities as $visibility) {
-            if ($visibility->getVisibility() >= ProductVisibilityDefinition::VISIBILITY_SEARCH) {
+            if ($visibility->getVisibility() >= $minimum) {
                 $visibleSalesChannelIds[$visibility->getSalesChannelId()] = true;
             }
         }

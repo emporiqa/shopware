@@ -22,16 +22,16 @@
             <name>storeId</name>
             <label>Store ID</label>
             <label lang="de-DE">Shop-ID</label>
-            <helpText>Find it in your Emporiqa dashboard at Settings → Integration → Integration overview.</helpText>
-            <helpText lang="de-DE">Sie finden die Shop-ID in Ihrem Emporiqa-Dashboard unter „Settings“ → „Integration“ → „Integration overview“. Das Dashboard ist englischsprachig.</helpText>
+            <helpText>Find it in your Emporiqa dashboard at Settings → Integration.</helpText>
+            <helpText lang="de-DE">Sie finden die Shop-ID in Ihrem Emporiqa-Dashboard unter „Einstellungen“ → „Integration“. Dort heißt sie „Store ID“.</helpText>
         </input-field>
 
         <input-field type="password">
             <name>webhookSecret</name>
             <label>Webhook Secret</label>
             <label lang="de-DE">Webhook-Geheimnis</label>
-            <helpText>Find it in your Emporiqa dashboard at Settings → Integration → Integration overview.</helpText>
-            <helpText lang="de-DE">Sie finden das Webhook-Geheimnis in Ihrem Emporiqa-Dashboard unter „Settings“ → „Integration“ → „Integration overview“. Das Dashboard ist englischsprachig.</helpText>
+            <helpText>Find it in your Emporiqa dashboard at Settings → Integration, where it is called Connection Secret.</helpText>
+            <helpText lang="de-DE">Sie finden das Webhook-Geheimnis in Ihrem Emporiqa-Dashboard unter „Einstellungen“ → „Integration“. Dort heißt es „Connection Secret“.</helpText>
         </input-field>
     </card>
 

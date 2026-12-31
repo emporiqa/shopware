@@ -372,6 +372,13 @@ class SyncService implements SyncServiceInterface, ResetInterface
         float $builtAt,
     ): bool {
         foreach (array_chunk($events, self::EVENTS_PER_REQUEST) as $chunk) {
+            // An item saved or deleted since this batch was read has already
+            // reached Emporiqa in its newer state.
+            $chunk = $this->ledger?->withoutSuperseded($chunk, $builtAt) ?? $chunk;
+            if ($chunk === []) {
+                continue;
+            }
+
             try {
                 if ($this->webhookClient->sendBatchEvents($chunk)) {
                     // A queued re-send of an older version must not overwrite this.
@@ -632,6 +639,10 @@ class SyncService implements SyncServiceInterface, ResetInterface
         $criteria->addAssociation('children.cover.media');
         $criteria->addAssociation('children.seoUrls');
         $criteria->addAssociation('children.translations');
+        $criteria->addAssociation('children.properties.group.translations');
+        $criteria->addAssociation('children.properties.translations');
+        $criteria->addAssociation('children.unit.translations');
+        $criteria->addAssociation('children.visibilities');
         $criteria->addAssociation('children.options.group.translations');
         $criteria->addAssociation('children.options.translations');
         $criteria->addAssociation('translations');
@@ -641,6 +652,7 @@ class SyncService implements SyncServiceInterface, ResetInterface
         $criteria->addAssociation('cover.media');
         $criteria->addAssociation('properties.group.translations');
         $criteria->addAssociation('properties.translations');
+        $criteria->addAssociation('unit.translations');
         $criteria->addAssociation('seoUrls');
         $criteria->addAssociation('visibilities');
         // Advanced (rule) prices, needed to build tier_prices. Without these
@@ -852,6 +864,7 @@ class SyncService implements SyncServiceInterface, ResetInterface
                     'currencyInterval' => (string) ($currency?->getItemRounding()->getInterval() ?? 0.01),
                     'salesChannelId' => $salesChannel->getId(),
                     'languageId' => $language->getId(),
+                    'parentLanguageId' => $language->getParentId() ?? '',
                     'navigationCategoryId' => $salesChannel->getNavigationCategoryId(),
                     'footerCategoryId' => $salesChannel->getFooterCategoryId() ?? '',
                     'serviceCategoryId' => $salesChannel->getServiceCategoryId() ?? '',

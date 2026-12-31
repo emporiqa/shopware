@@ -14,6 +14,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Emporiqa\ShopwarePlugin\Tests\Support\EntityCollectionHelper;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Content\Product\Events\ProductStockAlteredEvent;
+use Shopware\Core\Content\Product\ProductCollection;
 use Shopware\Core\Content\Product\ProductEntity;
 use Shopware\Core\Content\Product\ProductEvents;
 use Shopware\Core\Defaults;
@@ -24,6 +25,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityDeletedEvent;
 use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityDeleteEvent;
 use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityWrittenContainerEvent;
 use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityWrittenEvent;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Symfony\Component\Messenger\Envelope;
@@ -44,6 +46,8 @@ class ProductSubscriberTest extends TestCase
     private EventDispatcherInterface&MockObject $eventDispatcher;
     private Connection&MockObject $connection;
     private ProductSubscriber $subscriber;
+    /** @var list<string> */
+    private array $loadedIds = [];
 
     protected function setUp(): void
     {
@@ -189,44 +193,127 @@ class ProductSubscriberTest extends TestCase
 
     // --- Variant deactivation / parent event-type redirect ---
 
-    public function testVariantDeactivationDispatchesDeleteAndQueuesParentUpdate(): void
+    /**
+     * A shop's write of a variant names only the changed fields, not the parent.
+     * The variants this write took off sale are deleted in the parent's own
+     * message: one message a save, also for shops that work the queue in the
+     * browser. A variant that was off before is not deleted again.
+     */
+    public function testVariantsTakenOffSaleAreDeletedInTheParentsMessage(): void
     {
         $this->configureEnabled();
-        $variantId = Uuid::randomHex();
-        $parentId = Uuid::randomHex();
-
-        $event = $this->createWrittenEvent([
-            $this->createUpdateResult($variantId, ['parentId' => $parentId, 'active' => false]),
-        ]);
-
-        $parent = $this->createMock(ProductEntity::class);
-        $parent->method('getActive')->willReturn(true);
-        $parent->method('getParentId')->willReturn(null);
-        $this->mockRepositorySearchReturns($parent);
-
+        $this->mockFamily('parent', ['small', 'medium', 'large', 'old']);
         $this->productFormatter->method('formatProduct')->willReturn([
-            ['identification_number' => 'product-' . $parentId],
+            ['identification_number' => 'product-parent'],
+            ['identification_number' => 'variation-large'],
         ]);
-        $this->productFormatter->expects($this->never())->method('formatProductDelete');
+        $sent = $this->collectDispatched();
 
-        $dispatched = [];
-        $this->messageBus
-            ->expects($this->exactly(2))
-            ->method('dispatch')
-            ->willReturnCallback(function ($message) use (&$dispatched) {
-                $dispatched[] = $message;
+        $this->subscriber->onProductWritten($this->createWrittenEvent([
+            $this->createUpdateResult('small', ['id' => 'small', 'active' => false]),
+            $this->createUpdateResult('medium', ['id' => 'medium', 'parentId' => 'parent', 'active' => false]),
+            $this->createUpdateResult('large', ['id' => 'large', 'ean' => '1']),
+        ]));
 
-                return new Envelope(new \stdClass());
-            });
+        $this->assertSame([[
+            'product.updated product-parent',
+            'product.updated variation-large',
+            'product.deleted variation-small',
+            'product.deleted variation-medium',
+        ]], $sent->getArrayCopy());
+        $this->assertSame(['parent'], $this->loadedIds, 'A full load is heavy: one for the parent, none for its variants.');
+    }
 
-        $this->subscriber->onProductWritten($event);
+    /**
+     * An ERP sends a product and its variants in one write. Shopware reports the
+     * price rows first, so the main product's message leaves before the variants
+     * are known. One short message then deletes all that were switched off; the
+     * main products are not sent again, however many the write holds.
+     */
+    public function testVariantsSwitchedOffTogetherWithTheMainProductsPricesAreDeleted(): void
+    {
+        $this->configureEnabled();
+        $this->mockFamily('parent', ['small', 'medium', 'large', 'old']);
+        $this->productFormatter->method('formatProduct')->willReturn([
+            ['identification_number' => 'product-parent'],
+            ['identification_number' => 'variation-large'],
+        ]);
+        $sent = $this->collectDispatched();
 
-        $this->assertSame('product.deleted', $dispatched[0]->getEvents()[0]['type']);
+        $this->subscriber->onProductAssociationWritten($this->createAssociationWrittenEvent('parent'));
+        $this->subscriber->onProductWritten($this->createWrittenEvent([
+            $this->createUpdateResult('parent', ['id' => 'parent', 'ean' => '1']),
+            $this->createUpdateResult('small', ['id' => 'small', 'parentId' => 'parent', 'active' => false]),
+            $this->createUpdateResult('medium', ['id' => 'medium', 'active' => false]),
+            $this->createUpdateResult('large', ['id' => 'large', 'parentId' => 'parent', 'ean' => '1']),
+        ]));
+        $this->subscriber->onWriteFinished($this->createMock(EntityWrittenContainerEvent::class));
+
+        $this->assertSame([
+            ['product.updated product-parent', 'product.updated variation-large'],
+            ['product.deleted variation-small', 'product.deleted variation-medium'],
+        ], $sent->getArrayCopy());
+        $this->assertSame(['parent'], $this->loadedIds);
+    }
+
+    /**
+     * Bulk edit takes the synced sales channel away from several variants.
+     */
+    public function testEveryVariantThatLosesItsSalesChannelIsDeleted(): void
+    {
+        $this->configureEnabled();
+        $this->mockFamily('parent', ['small', 'medium', 'large']);
+        $this->productFormatter->method('formatProduct')->willReturn([['identification_number' => 'product-parent']]);
+        $sent = $this->collectDispatched();
+
+        $variantByRow = [Uuid::randomHex() => 'small', Uuid::randomHex() => 'medium', Uuid::randomHex() => 'large'];
+        $this->connection->method('fetchAllKeyValue')->willReturn($variantByRow);
+        $deleteEvent = $this->createMock(EntityDeleteEvent::class);
+        $deleteEvent->method('getContext')->willReturn($this->createLiveContext());
+        $deleteEvent->method('getIds')->willReturnCallback(fn (string $entity) => $entity === 'product_visibility' ? array_keys($variantByRow) : []);
+        $this->subscriber->onEntityDelete($deleteEvent);
+
+        $deletedEvent = $this->createMock(EntityDeletedEvent::class);
+        $deletedEvent->method('getEntityName')->willReturn('product_visibility');
+        $deletedEvent->method('getContext')->willReturn($this->createLiveContext());
+        $deletedEvent->method('getWriteResults')->willReturn(array_map(fn (string $rowId) => $this->createUpdateResult($rowId, []), array_keys($variantByRow)));
+        $this->subscriber->onProductAssociationDeleted($deletedEvent);
+
+        $this->assertSame([[
+            'product.updated product-parent',
+            'product.deleted variation-small',
+            'product.deleted variation-medium',
+            'product.deleted variation-large',
+        ]], $sent->getArrayCopy());
+    }
+
+    /**
+     * A queue worker lives for hours: a product switched off and on again there
+     * must keep sending its later changes.
+     */
+    public function testAProductSwitchedOnAgainKeepsSendingLaterChanges(): void
+    {
+        $this->configureEnabled();
+        $active = false;
+        $product = $this->createMock(ProductEntity::class);
+        $product->method('getActive')->willReturnCallback(function () use (&$active) { return $active; });
+        $this->mockRepositorySearchReturns($product);
+        $this->productFormatter->method('formatProductDelete')->willReturn([['identification_number' => 'product-p']]);
+        $this->productFormatter->method('formatProduct')->willReturn([['identification_number' => 'product-p']]);
+        $sent = $this->collectDispatched();
+
+        foreach ([['active' => false], ['active' => true], ['ean' => '1']] as $payload) {
+            $active = $payload['active'] ?? $active;
+            $event = $this->createWrittenEvent([$this->createUpdateResult('p', $payload)]);
+            $this->subscriber->onProductWritten($event);
+            $this->subscriber->onWriteFinished($this->createMock(EntityWrittenContainerEvent::class));
+        }
+        $this->subscriber->onProductAssociationWritten($this->createAssociationWrittenEvent('p'));
+
         $this->assertSame(
-            ['identification_number' => 'variation-' . $variantId],
-            $dispatched[0]->getEvents()[0]['data'],
+            [['product.deleted product-p'], ['product.updated product-p'], ['product.updated product-p'], ['product.updated product-p']],
+            $sent->getArrayCopy(),
         );
-        $this->assertSame('product.updated', $dispatched[1]->getEvents()[0]['type']);
     }
 
     public function testChildInsertRedirectedToParentAlwaysUsesUpdatedType(): void
@@ -930,6 +1017,42 @@ class ProductSubscriberTest extends TestCase
     }
 
     // --- helpers ---
+
+    /**
+     * @param list<string> $childIds
+     */
+    private function mockFamily(string $parentId, array $childIds): void
+    {
+        $products = [$parentId => (new ProductEntity())->assign(['id' => $parentId, 'active' => true])];
+        foreach ($childIds as $id) {
+            $products[$id] = (new ProductEntity())->assign(['id' => $id, 'parentId' => $parentId, 'active' => null]);
+        }
+        $products[$parentId]->setChildren(new ProductCollection(\array_slice($products, 1)));
+
+        $this->connection->method('fetchOne')->willReturnCallback(fn (string $sql, array $params) => $products[$params['id']]->getParentId());
+        $this->productRepository->method('search')->willReturnCallback(function (Criteria $criteria) use ($products) {
+            $this->loadedIds[] = $criteria->getIds()[0];
+            $searchResult = $this->createMock(EntitySearchResult::class);
+            $searchResult->method('getEntities')->willReturn(self::entityCollection($products[$criteria->getIds()[0]]));
+
+            return $searchResult;
+        });
+    }
+
+    /**
+     * @return \ArrayObject<int, list<string>> each message as "type identification_number"
+     */
+    private function collectDispatched(): \ArrayObject
+    {
+        $sent = new \ArrayObject();
+        $this->messageBus->method('dispatch')->willReturnCallback(function (WebhookMessage $message) use ($sent) {
+            $sent[] = array_map(fn (array $event) => $event['type'] . ' ' . $event['data']['identification_number'], $message->getEvents());
+
+            return new Envelope(new \stdClass());
+        });
+
+        return $sent;
+    }
 
     private function configureEnabled(): void
     {

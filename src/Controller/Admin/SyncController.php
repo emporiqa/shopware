@@ -409,6 +409,7 @@ class SyncController extends AbstractController
             $productCriteria->addAssociation('seoUrls');
             $productCriteria->addAssociation('properties.group.translations');
             $productCriteria->addAssociation('properties.translations');
+            $productCriteria->addAssociation('unit.translations');
             $productCriteria->addAssociation('visibilities');
             $productCriteria->addAssociation('prices');
             $productCriteria->setLimit(1);
@@ -617,6 +618,7 @@ class SyncController extends AbstractController
             $criteria->addAssociation('seoUrls');
             $criteria->addAssociation('properties.group.translations');
             $criteria->addAssociation('properties.translations');
+            $criteria->addAssociation('unit.translations');
             $criteria->addAssociation('visibilities');
             $criteria->addAssociation('prices');
             $criteria->setLimit(5);
@@ -625,6 +627,10 @@ class SyncController extends AbstractController
             $childrenCriteria->setLimit(5);
             $childrenCriteria->addAssociation('options.group.translations');
             $childrenCriteria->addAssociation('options.translations');
+            $childrenCriteria->addAssociation('properties.group.translations');
+            $childrenCriteria->addAssociation('properties.translations');
+            $childrenCriteria->addAssociation('unit.translations');
+            $childrenCriteria->addAssociation('visibilities');
             $childrenCriteria->addAssociation('translations');
             $childrenCriteria->addAssociation('media.media');
             $childrenCriteria->addAssociation('cover.media');

@@ -44,16 +44,16 @@
             "connection": {
                 "title": "Connection",
                 "storeId": "Store ID",
-                "storeIdHelp": "Find it in your Emporiqa dashboard at Settings → Integration → Integration overview.",
+                "storeIdHelp": "Find it in your Emporiqa dashboard at Settings → Integration.",
                 "webhookSecret": "Webhook Secret",
-                "webhookSecretHelp": "Find it in your Emporiqa dashboard at Settings → Integration → Integration overview.",
+                "webhookSecretHelp": "Find it in your Emporiqa dashboard at Settings → Integration, where it is called Connection Secret.",
                 "testButton": "Test Connection",
                 "errorGeneric": "Connection test failed. Check your Store ID and Webhook Secret.",
                 "saveFirst": "Save your settings before testing the connection.",
                 "noProductFound": "No active products found to test with. Using test payload.",
                 "copyUrl": "Copy URL",
                 "copied": "Copied.",
-                "orderTrackingUrlHelp": "Copy this URL into your Emporiqa dashboard under Settings, Integration, Order tracking.",
+                "orderTrackingUrlHelp": "Copy this URL into your Emporiqa dashboard at Settings → Integration → For your developer → Order tracking API URL.",
                 "testSuccess": "Connection successful.",
                 "clockSkew": "Your server clock is off by {minutes} minutes; Emporiqa refuses signatures more than 5 minutes off. Ask your host to enable NTP.",
                 "headlessChannels": "Not synced (headless sales channel): {names}. Shopware creates no product page addresses (SEO URLs) for headless channels, so the chat could not link to products there; only Storefront sales channels are synced. The chat widget comes with the Storefront theme; on a frontend Shopware does not render, add it with the embed code: https://emporiqa.com/docs/widget-embedding/"
@@ -97,7 +97,7 @@
         "sync": {
             "welcome": {
                 "title": "Connected to Emporiqa. One more step.",
-                "body": "Send your products and pages to Emporiqa so the chat has something to recommend. Everything is sent in batches in the background, so you can close this tab once it starts.",
+                "body": "Send your products and pages to Emporiqa so the chat has something to recommend. Keep this browser tab open until the progress bar is full.",
                 "sendCatalog": "Send my catalog",
                 "dismiss": "Later"
             },

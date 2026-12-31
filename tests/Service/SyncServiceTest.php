@@ -43,10 +43,12 @@ use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelD
 use Shopware\Core\System\SalesChannel\SalesChannelCollection;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Emporiqa\ShopwarePlugin\Tests\Support\InMemoryDeliveryLedger;
 
 class SyncServiceTest extends TestCase
 {
     use EntityCollectionHelper;
+    use InMemoryDeliveryLedger;
 
     private ConfigServiceInterface&MockObject $config;
     private WebhookClientInterface&MockObject $webhookClient;
@@ -206,6 +208,41 @@ class SyncServiceTest extends TestCase
 
         $this->assertSame([50, 10], $chunkSizes);
         $this->assertTrue($result['success']);
+    }
+
+    /**
+     * A product saved while the sync formats its batch reaches Emporiqa first
+     * and newer; the sync's older version must not go out after it.
+     */
+    public function testSyncLeavesOutItemsThatWereSentNewerSinceTheBatchWasRead(): void
+    {
+        $ledger = $this->inMemoryLedger();
+        $service = new SyncService(
+            $this->config, $this->webhookClient, $this->productFormatter, $this->cmsPageFormatter, $this->productRepository,
+            $this->landingPageRepository, $this->categoryRepository, $this->salesChannelRepository, $this->eventDispatcher,
+            $this->channelResolver, $this->logger, $ledger,
+        );
+        $this->webhookClient->method('startSyncSession')->willReturn(true);
+        $this->webhookClient->method('completeSyncSession')->willReturn(true);
+        $this->mockProductSearchSequence([$this->createMock(ProductEntity::class), $this->createMock(ProductEntity::class)]);
+
+        $formatted = 0;
+        $this->productFormatter->method('formatProduct')->willReturnCallback(function () use (&$formatted, $ledger) {
+            if (++$formatted === 2) {
+                $ledger->recordDelivered([['type' => 'product.deleted', 'data' => ['identification_number' => 'product-1']]], microtime(true) + 1);
+            }
+
+            return [['identification_number' => 'product-' . $formatted]];
+        });
+        $sent = [];
+        $this->webhookClient->method('sendBatchEvents')->willReturnCallback(function (array $events) use (&$sent) {
+            array_push($sent, ...array_column(array_column($events, 'data'), 'identification_number'));
+
+            return true;
+        });
+
+        $this->assertTrue($service->syncProducts()['success']);
+        $this->assertSame(['product-2'], $sent);
     }
 
     // --- F3: failed-chunk error includes webhook client's last error detail ---

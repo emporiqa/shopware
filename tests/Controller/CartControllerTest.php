@@ -6,6 +6,7 @@ namespace Emporiqa\ShopwarePlugin\Tests\Controller;
 
 use Emporiqa\ShopwarePlugin\Controller\CartController;
 use Emporiqa\ShopwarePlugin\Service\ConfigServiceInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Emporiqa\ShopwarePlugin\Tests\Support\EntityCollectionHelper;
 use PHPUnit\Framework\TestCase;
@@ -21,6 +22,9 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Shopware\Core\Checkout\Cart\Cart;
+use Shopware\Core\Checkout\Cart\LineItem\LineItem;
+use Shopware\Core\Checkout\Cart\LineItem\LineItemCollection;
 
 class CartControllerTest extends TestCase
 {
@@ -32,6 +36,8 @@ class CartControllerTest extends TestCase
     private ConfigServiceInterface&MockObject $config;
     private EntityRepository&MockObject $productRepository;
     private CartController $controller;
+    private int $limit = 9999;
+    private int $step = 1;
 
     protected function setUp(): void
     {
@@ -361,6 +367,167 @@ class CartControllerTest extends TestCase
         $data = json_decode($response->getContent(), true);
         $this->assertFalse($data['success']);
         $this->assertSame('Failed to add item to cart.', $data['error']);
+    }
+
+    /**
+     * The shop's own button uses the product ID as the line ID. With any other
+     * ID the shopper gets two lines of the same product.
+     */
+    public function testAddToCartUsesTheLineOfTheShopsOwnButton(): void
+    {
+        $productId = Uuid::randomHex();
+        $cart = $this->shopCart(new LineItem($productId, 'product', $productId, 1));
+        $data = $this->cartCall('addToCart', $productId, 2);
+
+        $this->assertTrue($data['success']);
+        $this->assertSame([$productId => 3], $this->quantities($cart));
+    }
+
+    /**
+     * Carts filled by 1.6.0 are still open during the update: the chat's line
+     * has a random ID there and the shop's button made a second one.
+     */
+    public function testUpdateAndRemoveCoverTheLinesOfTheOldVersion(): void
+    {
+        $productId = Uuid::randomHex();
+        $cart = $this->shopCart(
+            (new LineItem('chat-1-6-0', 'product', $productId, 1))->setRemovable(true)->setPayload(['productNumber' => 'A', 'options' => []]),
+            (new LineItem($productId, 'product', $productId, 1))->setRemovable(true),
+        );
+
+        $this->assertTrue($this->cartCall('updateCart', $productId, 3)['success']);
+        $this->assertSame([$productId => 3], $this->quantities($cart));
+
+        $this->assertTrue($this->cartCall('removeFromCart', $productId)['success']);
+        $this->assertSame([], $this->quantities($cart));
+    }
+
+    public function testUpdateAndRemoveLeaveLinesOfOtherPluginsAlone(): void
+    {
+        $productId = Uuid::randomHex();
+        $set = (new LineItem('set', 'product', $productId, 1))->setRemovable(true);
+        $set->addChild(new LineItem('part', 'product', Uuid::randomHex(), 1));
+        $cart = $this->shopCart(
+            (new LineItem('engraved', 'product', $productId, 1))->setRemovable(true)->setPayload(['productNumber' => 'A', 'engraving' => 'Hello']),
+            (new LineItem('custom', 'customized-products', $productId, 1))->setRemovable(true),
+            (new LineItem('discount', 'promotion', $productId, 1))->setRemovable(true),
+            new LineItem('gift', 'product', $productId, 1),
+            $set,
+        );
+        $before = $this->quantities($cart);
+
+        $this->assertSame('Item not found in cart.', $this->cartCall('updateCart', $productId, 3)['error']);
+        $this->assertSame('Item not found in cart.', $this->cartCall('removeFromCart', $productId)['error']);
+        $this->assertSame($before, $this->quantities($cart));
+    }
+
+    /**
+     * Shopware does not refuse an amount above the stock or the maximum, or
+     * between two pack sizes: it takes the nearest one. The chat must not
+     * answer "done" to that, and the shopper keeps what was in the cart.
+     */
+    #[DataProvider('amountsTheShopChanges')]
+    public function testARefusedAmountLeavesTheOldOneInPlace(int $limit, int $step, int $wanted): void
+    {
+        $productId = Uuid::randomHex();
+        $cart = $this->shopCart(new LineItem($productId, 'product', $productId, 6));
+        $this->limit = $limit;
+        $this->step = $step;
+
+        foreach (['updateCart' => $wanted, 'addToCart' => $wanted - 6] as $action => $quantity) {
+            $data = $this->cartCall($action, $productId, $quantity);
+
+            $this->assertSame('The product is not available in this quantity.', $data['error']);
+            $this->assertSame([$productId => 6], $this->quantities($cart));
+        }
+    }
+
+    /**
+     * @return array<string, array{int, int, int}>
+     */
+    public static function amountsTheShopChanges(): array
+    {
+        return ['above the stock' => [10, 1, 50], 'above the maximum' => [100, 1, 150], 'between two packs' => [100, 6, 10]];
+    }
+
+    /**
+     * Chats of today send "make it 50" as a remove and an add. The add finds an
+     * empty cart, and undoing it would take the product away from the shopper.
+     */
+    public function testRemoveThenAddAboveTheStockKeepsWhatTheShopPutIn(): void
+    {
+        $productId = Uuid::randomHex();
+        $cart = $this->shopCart((new LineItem($productId, 'product', $productId, 5))->setRemovable(true));
+        $this->limit = 10;
+
+        $this->assertTrue($this->cartCall('removeFromCart', $productId)['success']);
+        $this->assertTrue($this->cartCall('addToCart', $productId, 50)['success']);
+
+        $this->assertSame([$productId => 10], $this->quantities($cart));
+    }
+
+    private function shopCart(LineItem ...$lineItems): Cart
+    {
+        $cart = new Cart('token');
+        $cart->setLineItems(new LineItemCollection($lineItems));
+
+        $this->config->method('isCartEnabled')->willReturn(true);
+        $searchResult = $this->createMock(EntitySearchResult::class);
+        $searchResult->method('getEntities')->willReturn(self::entityCollection());
+        $this->productRepository->method('search')->willReturn($searchResult);
+
+        $limit = function (string $id) use ($cart): Cart {
+            $lineItem = $cart->get($id);
+            if ($lineItem !== null) {
+                $quantity = min($lineItem->getQuantity(), $this->limit);
+                $lineItem->setQuantity($quantity - $quantity % $this->step);
+            }
+
+            return $cart;
+        };
+        $this->lineItemFactory->method('create')
+            ->willReturnCallback(fn (array $data) => (new LineItem($data['id'] ?? Uuid::randomHex(), $data['type'], $data['referencedId'], $data['quantity']))->setStackable(true)->setRemovable(true));
+        $this->cartService->method('getCart')->willReturn($cart);
+        $this->cartService->method('add')->willReturnCallback(function (Cart $cart, LineItem $lineItem) use ($limit) {
+            $old = $cart->get($lineItem->getId());
+            $old !== null ? $old->setStackable(true)->setQuantity($old->getQuantity() + $lineItem->getQuantity()) : $cart->add($lineItem);
+
+            return $limit($lineItem->getId());
+        });
+        $this->cartService->method('changeQuantity')->willReturnCallback(function (Cart $cart, string $id, int $quantity) use ($limit) {
+            $cart->get($id)?->setStackable(true)->setQuantity($quantity);
+
+            return $limit($id);
+        });
+        $removeItems = function (Cart $cart, array|string $ids) {
+            foreach ((array) $ids as $id) {
+                $cart->getLineItems()->remove($id);
+            }
+
+            return $cart;
+        };
+        $this->cartService->method('remove')->willReturnCallback($removeItems);
+        $this->cartService->method('removeItems')->willReturnCallback($removeItems);
+
+        return $cart;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function cartCall(string $action, string $productId, ?int $quantity = null): array
+    {
+        $request = new Request([], [], [], [], [], [], json_encode(['product_id' => 'product-' . $productId, 'quantity' => $quantity]));
+
+        return json_decode($this->controller->$action($request, $this->createSalesChannelContext('sc-1'))->getContent(), true);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function quantities(Cart $cart): array
+    {
+        return array_map(fn (LineItem $lineItem) => $lineItem->getQuantity(), $cart->getLineItems()->getElements());
     }
 
     /**

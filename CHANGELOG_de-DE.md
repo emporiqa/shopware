@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 (2026-12-31)
+
+Varianten werden jetzt mit ihren eigenen Eigenschaften und ihrem Inhalt (etwa 0,5 Liter) synchronisiert, ausgeschaltete Varianten entfallen, und der Chat nutzt dieselbe Warenkorbposition wie die Schaltfläche „In den Warenkorb“ Ihres Shops. Starten Sie nach dem Update einmal die Produktsynchronisierung, damit auch Ihre vorhandenen Produkte diese Angaben erhalten.
+
 ## 1.6.0 (2026-12-11)
 
 ### Hinzugefügt

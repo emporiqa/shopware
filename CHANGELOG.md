@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 (2026-12-31)
+
+Variants now sync with their own properties and contents (such as 0.5 litre), variants you switch off are dropped, and the chat uses the same cart line as your shop's own "Add to cart" button. Run a product sync once after the update so your existing products carry these details.
+
 ## 1.6.0 (2026-12-11)
 
 ### Added

@@ -38,6 +38,8 @@ class CmsPageFormatter implements CmsPageFormatterInterface
         array $channelContexts,
         ?string $syncSessionId = null,
     ): ?array {
+        $this->readParentLanguages($channelContexts);
+
         // The storefront only serves landing pages assigned to the sales channel.
         // When the association was not loaded no restriction is applied.
         $assignedChannels = $landingPage->getSalesChannels();
@@ -88,6 +90,8 @@ class CmsPageFormatter implements CmsPageFormatterInterface
         array $channelContexts,
         ?string $syncSessionId = null,
     ): ?array {
+        $this->readParentLanguages($channelContexts);
+
         // A tree root is only a page when it is a channel's navigation root, i.e.
         // the storefront home page; footer/service roots are organisational only.
         $isHome = $category->getParentId() === null;

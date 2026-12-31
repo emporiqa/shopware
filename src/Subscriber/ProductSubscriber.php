@@ -11,6 +11,7 @@ use Emporiqa\ShopwarePlugin\MessageQueue\Message\WebhookMessage;
 use Emporiqa\ShopwarePlugin\Service\ConfigServiceInterface;
 use Emporiqa\ShopwarePlugin\Service\ProductFormatterInterface;
 use Emporiqa\ShopwarePlugin\Service\SyncServiceInterface;
+use Emporiqa\ShopwarePlugin\Service\SystemContext;
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Content\Product\Events\ProductStockAlteredEvent;
 use Shopware\Core\Content\Product\ProductCollection;
@@ -44,6 +45,12 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
 
     /** @var array<string, true> Product IDs already queued for an availability payload in the current write */
     private array $availabilityQueuedIds = [];
+
+    /** @var array<string, true> Every product and variant ID of the current write */
+    private array $writtenIds = [];
+
+    /** @var array<string, true> Variants the current write's messages left out, not known to be part of the write */
+    private array $leftOutVariantIds = [];
 
     /** @var array<string, true> Product IDs already queued for deletion in this request */
     private array $deletedProductIds = [];
@@ -115,6 +122,11 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
             return;
         }
 
+        $this->rememberWritten(array_map(
+            static fn ($result): string => (string) self::primaryKeyId($result->getPrimaryKey()),
+            $event->getWriteResults(),
+        ));
+
         foreach ($event->getWriteResults() as $result) {
             $productId = self::primaryKeyId($result->getPrimaryKey());
             if ($productId === null) {
@@ -134,15 +146,6 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
             $payload = $result->getPayload();
             $parentId = $payload['parentId'] ?? null;
 
-            // A variant explicitly deactivated must be removed from Emporiqa
-            // individually, the parent's consolidated payload simply omits
-            // inactive children, so re-syncing the parent alone would leave
-            // the variant listed as available in Emporiqa.
-            if ($parentId !== null && \array_key_exists('active', $payload) && $payload['active'] === false) {
-                $this->dispatchVariantDeactivation($productId, $parentId, $context, $channelContexts);
-                continue;
-            }
-
             $targetId = $parentId ?? $productId;
 
             if ($parentId !== null) {
@@ -159,7 +162,7 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
                 ? 'product.created'
                 : 'product.updated';
 
-            $this->queueFullProductEvent($targetId, $context, $channelContexts, $eventType);
+            $this->queueFullProductEvent($targetId, $channelContexts, $eventType);
         }
     }
 
@@ -212,7 +215,6 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
             return;
         }
 
-        $context = $event->getContext();
         $channelContexts = null;
 
         foreach ($event->getWriteResults() as $result) {
@@ -277,7 +279,7 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
                     $channelContexts = $this->syncService->buildChannelContexts();
                 }
                 if (!empty($channelContexts)) {
-                    $this->queueProductUpdate($parentId, $context, $channelContexts);
+                    $this->queueProductUpdate($parentId, $channelContexts);
                 }
             }
         }
@@ -326,8 +328,9 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
             }
         }
 
+        $this->rememberWritten($productIds);
         foreach ($productIds as $productId) {
-            $this->queueProductUpdate($productId, $event->getContext(), $channelContexts);
+            $this->queueProductUpdate($productId, $channelContexts);
         }
     }
 
@@ -351,18 +354,17 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
             return;
         }
 
+        $productIds = [];
         foreach ($event->getWriteResults() as $result) {
-            $rowId = self::primaryKeyId($result->getPrimaryKey());
-            if ($rowId === null) {
-                continue;
+            $productId = $mapped[(string) self::primaryKeyId($result->getPrimaryKey())] ?? null;
+            if ($productId !== null) {
+                $productIds[] = $productId;
             }
+        }
 
-            $productId = $mapped[$rowId] ?? null;
-            if ($productId === null) {
-                continue;
-            }
-
-            $this->queueProductUpdate($productId, $event->getContext(), $channelContexts);
+        $this->rememberWritten($productIds);
+        foreach ($productIds as $productId) {
+            $this->queueProductUpdate($productId, $channelContexts);
         }
     }
 
@@ -377,16 +379,48 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
     {
         $this->queuedProductIds = [];
         $this->availabilityQueuedIds = [];
+        $this->writtenIds = [];
+        $this->leftOutVariantIds = [];
     }
 
     public function reset(): void
     {
         $this->queuedProductIds = [];
         $this->availabilityQueuedIds = [];
+        $this->writtenIds = [];
+        $this->leftOutVariantIds = [];
         $this->deletedProductIds = [];
         $this->pendingDeleteParents = [];
         $this->pendingDeleteChildren = [];
         $this->pendingAssociationProducts = [];
+    }
+
+    /**
+     * Shopware reports a write's price, media and sales channel rows before its
+     * products, so a main product's message may be on its way before its variants
+     * are known to be written. Those it left out are deleted here.
+     *
+     * @param list<string> $productIds
+     */
+    private function rememberWritten(array $productIds): void
+    {
+        $written = array_fill_keys($productIds, true);
+        $this->writtenIds += $written;
+
+        $leftOut = array_intersect_key($this->leftOutVariantIds, $written);
+        if ($leftOut === []) {
+            return;
+        }
+        $this->leftOutVariantIds = array_diff_key($this->leftOutVariantIds, $leftOut);
+
+        try {
+            $this->messageBus->dispatch(new WebhookMessage(array_map(
+                static fn (string $id): array => ['type' => 'product.deleted', 'data' => ['identification_number' => 'variation-' . $id]],
+                array_keys($leftOut),
+            )));
+        } catch (\Throwable $e) {
+            $this->logger->error('[Emporiqa] Failed to queue variant deactivation webhook.', ['error' => $e->getMessage()]);
+        }
     }
 
     private function isStockOnlyWrite(EntityWriteResult $result): bool
@@ -467,34 +501,9 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
     }
 
     /**
-     * A variant transitioning to inactive is sent as an individual
-     * product.deleted, and the surviving parent is queued for a full
-     * refresh so its consolidated payload drops the deactivated variant.
-     *
      * @param array<string, array<int, array<string, string>>> $channelContexts
      */
-    private function dispatchVariantDeactivation(string $childId, string $parentId, Context $context, array $channelContexts): void
-    {
-        $this->deletedProductIds[$childId] = true;
-
-        try {
-            $this->messageBus->dispatch(new WebhookMessage([
-                ['type' => 'product.deleted', 'data' => ['identification_number' => 'variation-' . $childId]],
-            ]));
-        } catch (\Throwable $e) {
-            $this->logger->error('[Emporiqa] Failed to queue variant deactivation webhook.', [
-                'variantId' => $childId,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        $this->queueProductUpdate($parentId, $context, $channelContexts);
-    }
-
-    /**
-     * @param array<string, array<int, array<string, string>>> $channelContexts
-     */
-    private function queueProductUpdate(string $productId, Context $context, array $channelContexts): void
+    private function queueProductUpdate(string $productId, array $channelContexts): void
     {
         if (isset($this->queuedProductIds[$productId])
             || isset($this->deletedProductIds[$productId])
@@ -504,38 +513,33 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
         }
         $this->queuedProductIds[$productId] = true;
 
-        $this->queueFullProductEvent($productId, $context, $channelContexts, 'product.updated');
+        $this->queueFullProductEvent($productId, $channelContexts, 'product.updated');
     }
 
     /**
      * @param array<string, array<int, array<string, string>>> $channelContexts
      */
-    private function queueFullProductEvent(string $productId, Context $context, array $channelContexts, string $eventType): void
+    private function queueFullProductEvent(string $productId, array $channelContexts, string $eventType): void
     {
-        $fullProduct = $this->loadFullProduct($productId, $context);
-
-        if ($fullProduct === null) {
-            $this->logger->warning('[Emporiqa] Product not found for webhook sync.', ['productId' => $productId]);
-
-            return;
-        }
-
         // A write reaching this path with a variant (e.g. media/price change
         // on a variant) must refresh the parent's consolidated payload.
-        $parentId = $fullProduct->getParentId();
-        if ($parentId !== null) {
+        $parentId = $this->connection->fetchOne(
+            'SELECT LOWER(HEX(`parent_id`)) FROM `product` WHERE `id` = UNHEX(:id) AND `version_id` = UNHEX(:versionId)',
+            ['id' => $productId, 'versionId' => Defaults::LIVE_VERSION],
+        );
+        if (\is_string($parentId)) {
             if (isset($this->queuedProductIds[$parentId]) || isset($this->deletedProductIds[$parentId])) {
                 return;
             }
             $this->queuedProductIds[$parentId] = true;
-
-            $fullProduct = $this->loadFullProduct($parentId, $context);
-            if ($fullProduct === null) {
-                $this->logger->warning('[Emporiqa] Product not found for webhook sync.', ['productId' => $parentId]);
-
-                return;
-            }
             $productId = $parentId;
+        }
+
+        $fullProduct = $this->loadFullProduct($productId);
+        if ($fullProduct === null) {
+            $this->logger->warning('[Emporiqa] Product not found for webhook sync.', ['productId' => $productId]);
+
+            return;
         }
 
         if (!$fullProduct->getActive()) {
@@ -565,6 +569,22 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
                 'data' => $item,
             ];
         }
+
+        // Emporiqa keeps a variant its parent no longer lists. One this write
+        // switched off or took out of every synced sales channel must be removed.
+        $sentIds = array_column($formatted, null, 'identification_number');
+        foreach ($fullProduct->getChildren() ?? [] as $child) {
+            $identificationNumber = 'variation-' . $child->getId();
+            if (isset($sentIds[$identificationNumber])) {
+                continue;
+            }
+            if (isset($this->writtenIds[$child->getId()])) {
+                $events[] = ['type' => 'product.deleted', 'data' => ['identification_number' => $identificationNumber]];
+            } else {
+                $this->leftOutVariantIds[$child->getId()] = true;
+            }
+        }
+        unset($this->deletedProductIds[$productId]);
 
         try {
             $this->messageBus->dispatch(new WebhookMessage($events));
@@ -605,7 +625,11 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
         }
     }
 
-    private function loadFullProduct(string $productId, Context $context): ?ProductEntity
+    /**
+     * Always in the shop's default language, as in a full sync: a text missing
+     * in one language must not be filled with the language of the person who saves.
+     */
+    private function loadFullProduct(string $productId): ?ProductEntity
     {
         $criteria = new Criteria([$productId]);
         $criteria->addAssociation('children.options.group.translations');
@@ -614,6 +638,10 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
         $criteria->addAssociation('children.cover.media');
         $criteria->addAssociation('children.seoUrls');
         $criteria->addAssociation('children.translations');
+        $criteria->addAssociation('children.properties.group.translations');
+        $criteria->addAssociation('children.properties.translations');
+        $criteria->addAssociation('children.unit.translations');
+        $criteria->addAssociation('children.visibilities');
         $criteria->addAssociation('translations');
         $criteria->addAssociation('categories.translations');
         $criteria->addAssociation('manufacturer.translations');
@@ -621,6 +649,7 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
         $criteria->addAssociation('cover.media');
         $criteria->addAssociation('properties.group.translations');
         $criteria->addAssociation('properties.translations');
+        $criteria->addAssociation('unit.translations');
         $criteria->addAssociation('seoUrls');
         $criteria->addAssociation('visibilities');
         // Advanced (rule) prices, needed to build tier_prices. Without these
@@ -628,7 +657,7 @@ class ProductSubscriber implements EventSubscriberInterface, ResetInterface
         $criteria->addAssociation('prices');
         $criteria->addAssociation('children.prices');
 
-        $product = $this->productRepository->search($criteria, $context)->getEntities()->first();
+        $product = $this->productRepository->search($criteria, SystemContext::create())->getEntities()->first();
 
         return $product instanceof ProductEntity ? $product : null;
     }

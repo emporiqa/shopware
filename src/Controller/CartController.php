@@ -27,6 +27,14 @@ class CartController extends StorefrontController
 {
     private const MAX_QUANTITY = 9999;
 
+    /** What Shopware 6.6 and 6.7 themselves write on a product line. */
+    private const CORE_PAYLOAD_KEYS = [
+        'isCloseout', 'customFields', 'createdAt', 'releaseDate', 'isNew', 'markAsTopseller', 'purchasePrices',
+        'productNumber', 'uneceCode', 'purchaseUnit', 'manufacturerId', 'taxId', 'tagIds', 'categoryIds',
+        'propertyIds', 'optionIds', 'options', 'streamIds', 'parentId', 'stock', 'features', 'productType',
+        'manufacturerName', 'categoryNames',
+    ];
+
     /**
      * @param EntityRepository<ProductCollection> $productRepository
      */
@@ -88,14 +96,24 @@ class CartController extends StorefrontController
         }
 
         try {
+            // The product ID is the line ID, as with the shop's own button, so
+            // Shopware raises the amount of that line instead of adding another.
             $lineItem = $this->lineItemFactory->create([
+                'id' => $targetId,
                 'type' => LineItem::PRODUCT_LINE_ITEM_TYPE,
                 'referencedId' => $targetId,
                 'quantity' => $quantity,
             ], $context);
 
             $cart = $this->cartService->getCart($context->getToken(), $context);
+            $oldQuantity = $cart->get($targetId)?->getQuantity() ?? 0;
             $cart = $this->cartService->add($cart, $lineItem, $context);
+
+            // The chat may change an amount by a remove and an add, so with nothing
+            // in the cart before, what Shopware put in stays.
+            if ($oldQuantity > 0 && $this->undoIfAmountChanged($cart, $targetId, $oldQuantity + $quantity, $oldQuantity, $context)) {
+                return new JsonResponse($this->buildErrorResponse('The product is not available in this quantity.'));
+            }
 
             return new JsonResponse($this->buildSuccessResponse($cart, $context));
         } catch (\Throwable $e) {
@@ -135,13 +153,22 @@ class CartController extends StorefrontController
 
         $cart = $this->cartService->getCart($context->getToken(), $context);
 
-        $lineItemId = $this->findLineItemId($cart, $targetId);
-        if ($lineItemId === null) {
+        $lineItemIds = $this->findPlainLineItemIds($cart, $targetId);
+        if ($lineItemIds === []) {
             return new JsonResponse($this->buildErrorResponse('Item not found in cart.'));
         }
 
         try {
-            $cart = $this->cartService->changeQuantity($cart, $lineItemId, $quantity, $context);
+            $oldQuantity = $cart->get($lineItemIds[0])?->getQuantity() ?? 0;
+            $cart = $this->cartService->changeQuantity($cart, $lineItemIds[0], $quantity, $context);
+
+            if ($this->undoIfAmountChanged($cart, $lineItemIds[0], $quantity, $oldQuantity, $context)) {
+                return new JsonResponse($this->buildErrorResponse('The product is not available in this quantity.'));
+            }
+
+            if (\count($lineItemIds) > 1) {
+                $cart = $this->cartService->removeItems($cart, \array_slice($lineItemIds, 1), $context);
+            }
 
             return new JsonResponse($this->buildSuccessResponse($cart, $context));
         } catch (\Throwable $e) {
@@ -172,13 +199,13 @@ class CartController extends StorefrontController
 
         $cart = $this->cartService->getCart($context->getToken(), $context);
 
-        $lineItemId = $this->findLineItemId($cart, $targetId);
-        if ($lineItemId === null) {
+        $lineItemIds = $this->findPlainLineItemIds($cart, $targetId);
+        if ($lineItemIds === []) {
             return new JsonResponse($this->buildErrorResponse('Item not found in cart.'));
         }
 
         try {
-            $cart = $this->cartService->remove($cart, $lineItemId, $context);
+            $cart = $this->cartService->removeItems($cart, $lineItemIds, $context);
 
             return new JsonResponse($this->buildSuccessResponse($cart, $context));
         } catch (\Throwable $e) {
@@ -466,14 +493,48 @@ class CartController extends StorefrontController
         return $children->first()->getId();
     }
 
-    private function findLineItemId(Cart $cart, string $productId): ?string
+    /**
+     * The lines that hold just this product: the one the shop's own button
+     * makes (its ID is the product ID) first, then those the chat added up to
+     * version 1.6.0, which got a random ID. Lines of other plugins that also
+     * have the type "product", such as an engraved item, carry data of their
+     * own in the payload and are left alone.
+     *
+     * @return list<string>
+     */
+    private function findPlainLineItemIds(Cart $cart, string $productId): array
     {
+        $ids = [];
         foreach ($cart->getLineItems() as $lineItem) {
-            if ($lineItem->getReferencedId() === $productId) {
-                return $lineItem->getId();
+            if ($lineItem->getType() !== LineItem::PRODUCT_LINE_ITEM_TYPE || $lineItem->getReferencedId() !== $productId) {
+                continue;
+            }
+
+            if ($lineItem->getId() === $productId) {
+                array_unshift($ids, $productId);
+            } elseif ($lineItem->isRemovable()
+                && !$lineItem->hasChildren()
+                && array_diff(array_keys($lineItem->getPayload()), self::CORE_PAYLOAD_KEYS) === []
+            ) {
+                $ids[] = $lineItem->getId();
             }
         }
 
-        return null;
+        return $ids;
+    }
+
+    /**
+     * Shopware does not refuse an amount it does not sell (stock, maximum,
+     * minimum, pack size): it changes the amount. Puts the old one back then.
+     */
+    private function undoIfAmountChanged(Cart $cart, string $lineItemId, int $wanted, int $oldQuantity, SalesChannelContext $context): bool
+    {
+        if ($cart->get($lineItemId)?->getQuantity() === $wanted) {
+            return false;
+        }
+
+        $this->cartService->changeQuantity($cart, $lineItemId, $oldQuantity, $context);
+
+        return true;
     }
 }
